@@ -145,6 +145,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const [files, setFiles] = useState<TemplateFiles | null>(null);
   const [draft, setDraft] = useState<DraftFiles | null>(null);
   const [downloaded, setDownloaded] = useState(false);
+  const [downloadedDraft, setDownloadedDraft] = useState<DraftFiles | null>(null);
   const [leave, setLeave] = useState(false);
   const [issueCount, setIssueCount] = useState(0);
   const reviewDraft = useRef<DraftFiles | null>(null);
@@ -156,7 +157,14 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const pendingLocation = useRef<Location | null>(null);
   const allowNavigation = useRef(false);
   const [exitTo, setExitTo] = useState<Location | null>(null);
-  const guardUnsavedWork = step >= 3 && !downloaded;
+  const matchesDownload =
+    downloadedDraft !== null &&
+    draft !== null &&
+    draft.tpl === downloadedDraft.tpl &&
+    draft.css === downloadedDraft.css &&
+    draft.cs === downloadedDraft.cs &&
+    draft.ctx === downloadedDraft.ctx;
+  const guardUnsavedWork = step >= 3 && !matchesDownload;
 
   useEffect(() => {
     if (!session.idToken) authResends.current = 0;
@@ -257,6 +265,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     setReading("loading");
     setReadingError(null);
     setDownloaded(false);
+    setDownloadedDraft(null);
     try {
       let token = await tokenForAiCall(requestSignIn);
       if (!token) {
@@ -294,6 +303,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     setFiles(null);
     setDraft(null);
     setDownloaded(false);
+    setDownloadedDraft(null);
     setLeave(false);
     setIssueCount(0);
     reportedErrors.current = 0;
@@ -484,7 +494,10 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
               <DownloadStep
                 documentType={files.documentType}
                 draft={draft}
-                onDownloaded={() => setDownloaded(true)}
+                onDownloaded={() => {
+                  setDownloadedDraft(draft);
+                  setDownloaded(true);
+                }}
                 onBack={() => setStep(3)}
               />
             )}

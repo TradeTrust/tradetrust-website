@@ -31,6 +31,7 @@ jest.mock("./generate", () => {
 jest.mock("./ReviewStep", () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const mockReact = require("react") as typeof import("react");
+  const reviewDraft = { tpl: "<div></div>", css: "", cs: "{}", ctx: "{}" };
   return {
     ReviewStep: ({
       onReviewChange,
@@ -41,12 +42,16 @@ jest.mock("./ReviewStep", () => {
       }) => void;
     }) => {
       mockReact.useEffect(() => {
-        onReviewChange({
-          draft: { tpl: "<div></div>", css: "", cs: "{}", ctx: "{}" },
-          issueCount: 0,
-        });
+        onReviewChange({ draft: reviewDraft, issueCount: 0 });
       }, [onReviewChange]);
-      return null;
+      return mockReact.createElement(
+        "button",
+        {
+          type: "button",
+          onClick: () => onReviewChange({ draft: { ...reviewDraft, tpl: "<div>edited</div>" }, issueCount: 0 }),
+        },
+        "Edit template"
+      );
     },
   };
 });
@@ -340,6 +345,45 @@ describe("AI Template Generator page", () => {
       fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
       expect(screen.queryByRole("heading", { name: "Leave without downloading?" })).not.toBeInTheDocument();
       expect(screen.getByText("Verify documents page")).toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  }, 20000);
+
+  it("guards again after an edit to a downloaded template", async () => {
+    generateTemplateMock.mockResolvedValue({ ok: true, files: generatedFiles });
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => "blob:template");
+    URL.revokeObjectURL = jest.fn();
+
+    try {
+      renderRoutedPage();
+      await reachReviewStep();
+      fireEvent.click(screen.getByRole("button", { name: "Download files", exact: true }));
+      await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[3]));
+      fireEvent.click(screen.getByRole("checkbox", { name: /not saved/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
+      expect(screen.getByText(/Downloaded\. This session has ended/)).toBeInTheDocument();
+
+      const unchanged = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unchanged);
+      expect(unchanged.defaultPrevented).toBe(false);
+
+      fireEvent.click(screen.getByRole("button", { name: "Back to preview" }));
+      await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[2]));
+      const stillDownloaded = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(stillDownloaded);
+      expect(stillDownloaded.defaultPrevented).toBe(false);
+
+      fireEvent.click(screen.getByRole("button", { name: "Edit template" }));
+      const edited = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(edited);
+      expect(edited.defaultPrevented).toBe(true);
+      fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
+      expect(screen.getByRole("heading", { name: "Leave without downloading?" })).toBeInTheDocument();
+      expect(screen.queryByText("Verify documents page")).not.toBeInTheDocument();
     } finally {
       URL.createObjectURL = createObjectURL;
       URL.revokeObjectURL = revokeObjectURL;

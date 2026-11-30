@@ -94,6 +94,7 @@ async function shrinkPdf(file: File): Promise<File> {
   const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   try {
     if (pdf.numPages > MAX_PDF_PAGES) throw new PdfPageLimitError();
+    if (file.size <= UPLOAD_CAP_BYTES) return file;
     const count = pdf.numPages;
     let smallest: Uint8Array | null = null;
     for (const scale of PDF_SCALES) {
@@ -125,10 +126,9 @@ async function shrinkPdf(file: File): Promise<File> {
   }
 }
 
-/** Leaves a file at or under 4 MB unchanged. A larger PDF, PNG, or JPG is reduced before upload. A PDF over the page limit is rejected instead of dropping pages. */
+/** Leaves a non-PDF at or under 4 MB unchanged. Every PDF is checked against the page limit first, then left unchanged when it is also within 4 MB. A larger PDF, PNG, or JPG is reduced before upload. Pages are never dropped. */
 export async function shrinkForUpload(file: File): Promise<File> {
+  if (extensionOf(file.name) === ".pdf") return shrinkPdf(file);
   if (file.size <= UPLOAD_CAP_BYTES) return file;
-  const extension = extensionOf(file.name);
-  if (extension === ".pdf") return shrinkPdf(file);
   return shrinkImage(file);
 }

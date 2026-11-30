@@ -470,22 +470,62 @@ function namesIn(kind: "cs" | "ctx", text: string): string[] | null {
   return terms ? Object.keys(terms) : null;
 }
 
-/** The credentialSubject entry left unreferenced by an empty or invalid data-field, when there is only one. */
-function preservedField(previous: DraftFiles, toName: string): string | null {
-  const parsed = subjectFrom(previous.cs);
-  if (!parsed.subject) return null;
-  const used = new Set(
-    dataFields(previous.tpl)
-      .map((field) => field.name)
-      .filter((name) => NAME_RULE.test(name))
-  );
-  const candidates = Object.keys(parsed.subject).filter((name) => !used.has(name) && name !== toName);
-  return candidates.length === 1 ? candidates[0] : null;
+/** Origin of a data-field that was cleared or made invalid, keyed by the draft that still shows that slot. */
+const pendingFieldOrigins = new WeakMap<DraftFiles, string[]>();
+
+function pendingOrigins(draft: DraftFiles): string[] {
+  return pendingFieldOrigins.get(draft) ?? [];
+}
+
+function rememberPendingFields(draft: DraftFiles, origins: string[]): DraftFiles {
+  if (origins.some((origin) => origin.length > 0)) pendingFieldOrigins.set(draft, origins);
+  return draft;
+}
+
+function subjectHasKey(text: string, name: string): boolean {
+  const subject = subjectFrom(text).subject;
+  return Boolean(subject && Object.prototype.hasOwnProperty.call(subject, name));
+}
+
+/** Equal length keeps each slot. A longer or shorter list keeps slots whose names still match, in order. */
+function alignedSources(before: string[], after: string[]): Array<number | null> {
+  if (before.length === after.length) return after.map((_, index) => index);
+  const scores: number[][] = Array.from({ length: before.length + 1 }, () => Array(after.length + 1).fill(0));
+  for (let row = before.length - 1; row >= 0; row -= 1) {
+    for (let column = after.length - 1; column >= 0; column -= 1) {
+      scores[row][column] =
+        before[row] === after[column]
+          ? scores[row + 1][column + 1] + 1
+          : Math.max(scores[row + 1][column], scores[row][column + 1]);
+    }
+  }
+  const sources: Array<number | null> = Array(after.length).fill(null);
+  let row = 0;
+  let column = 0;
+  while (row < before.length && column < after.length) {
+    if (before[row] === after[column]) {
+      sources[column] = row;
+      row += 1;
+      column += 1;
+    } else if (scores[row + 1][column] >= scores[row][column + 1]) row += 1;
+    else column += 1;
+  }
+  return sources;
+}
+
+function originsAfter(before: string[], after: string[], prior: string[]): string[] {
+  return alignedSources(before, after).map((from, index) => {
+    if (from === null) return "";
+    const carried = prior[from] || "";
+    if (carried && !NAME_RULE.test(after[index])) return carried;
+    if (!carried && NAME_RULE.test(before[from]) && !NAME_RULE.test(after[index])) return before[from];
+    return "";
+  });
 }
 
 /**
  * Typing an empty or invalid data-field is not a rename or a removal.
- * The credentialSubject value and @context term stay put, then follow the name once it is valid.
+ * A cleared slot keeps its own credentialSubject entry. A new blank slot does not take one.
  */
 function syncPendingTemplateName(previous: DraftFiles, next: DraftFiles): DraftFiles | null {
   const before = dataFields(previous.tpl).map((field) => field.name);
@@ -495,13 +535,17 @@ function syncPendingTemplateName(previous: DraftFiles, next: DraftFiles): DraftF
   if (changed.length === 0) return null;
   const pending = changed.filter((index) => !NAME_RULE.test(before[index]) || !NAME_RULE.test(after[index]));
   if (pending.length === 0 || pending.length !== changed.length) return null;
+  const prior = pendingOrigins(previous);
+  const origins = originsAfter(before, after, prior);
   const becomingValid = pending.filter((index) => NAME_RULE.test(after[index]));
-  if (becomingValid.length === 0) return next;
+  if (becomingValid.length === 0) return rememberPendingFields(next, origins);
   if (becomingValid.length > 1) return null;
-  const toName = after[becomingValid[0]];
-  const source = preservedField(previous, toName);
-  if (!source) return null;
-  return withRenamedKey(next, source, toName, "tpl");
+  const index = becomingValid[0];
+  const toName = after[index];
+  const source = prior[index] || "";
+  if (!source || source === toName) return rememberPendingFields(source ? next : addField(next, toName), origins);
+  if (!subjectHasKey(next.cs, source)) return rememberPendingFields(addField(next, toName), origins);
+  return rememberPendingFields(withRenamedKey(next, source, toName, "tpl"), origins);
 }
 
 /** Keeps a field rename, addition, or removal in step across the HTML template, credentialSubject and @context. */
@@ -510,11 +554,11 @@ export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileT
   if (edited === "tpl") {
     const pending = syncPendingTemplateName(previous, next);
     if (pending) return pending;
-    return applyNameChange(
-      next,
-      uniqueNames(dataFields(previous.tpl).map((field) => field.name)),
-      uniqueNames(dataFields(next.tpl).map((field) => field.name)),
-      "tpl"
+    const before = dataFields(previous.tpl).map((field) => field.name);
+    const after = dataFields(next.tpl).map((field) => field.name);
+    return rememberPendingFields(
+      applyNameChange(next, uniqueNames(before), uniqueNames(after), "tpl"),
+      originsAfter(before, after, pendingOrigins(previous))
     );
   }
   const kind = edited === "cs" ? "cs" : "ctx";
