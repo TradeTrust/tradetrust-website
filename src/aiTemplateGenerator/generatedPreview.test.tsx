@@ -407,6 +407,34 @@ describe("field sync", () => {
     expect(JSON.parse(named.ctx)["@context"].Document["@context"].vesselName["@id"]).toBe("doc:vesselName");
   });
 
+  it("keeps a cleared field origin across a stylesheet edit and still treats a new blank as new", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const styled = syncRename(cleared, { ...cleared, css: ".page{color:#111}" }, "css");
+    const renamed = syncRename(
+      styled,
+      { ...styled, tpl: styled.tpl.replace('data-field=""', 'data-field="shipperName"') },
+      "tpl"
+    );
+    expect(styled.css).toBe(".page{color:#111}");
+    expect(JSON.parse(renamed.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(renamed.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].shipperName["@id"]).toBe("doc:shipperName");
+
+    const withBlank = syncRename(styled, { ...styled, tpl: `${styled.tpl}<span data-field=""></span>` }, "tpl");
+    const namedBlank = syncRename(
+      withBlank,
+      { ...withBlank, tpl: replaceLast(withBlank.tpl, 'data-field=""', 'data-field="vesselName"') },
+      "tpl"
+    );
+    expect(JSON.parse(namedBlank.cs).credentialSubject.exporterName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(namedBlank.cs).credentialSubject.vesselName).toEqual({ key: "vesselName", value: "" });
+    expect(JSON.parse(namedBlank.ctx)["@context"].Document["@context"].vesselName["@id"]).toBe("doc:vesselName");
+  });
+
   it("keeps the field data when an invalid data-field is corrected", () => {
     const invalid = syncRename(base, { ...base, tpl: base.tpl.replace("exporterName", "1bad") }, "tpl");
     const retyped = syncRename(invalid, { ...invalid, tpl: invalid.tpl.replace("1bad", "shipperName") }, "tpl");

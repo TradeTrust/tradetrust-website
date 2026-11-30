@@ -552,7 +552,7 @@ function syncPendingTemplateName(previous: DraftFiles, next: DraftFiles): DraftF
 
 /** Keeps a field rename, addition, or removal in step across the HTML template, credentialSubject and @context. */
 export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileTab): DraftFiles {
-  if (edited === "css") return next;
+  if (edited === "css") return rememberPendingFields(next, pendingOrigins(previous));
   if (edited === "tpl") {
     const pending = syncPendingTemplateName(previous, next);
     if (pending) return pending;
