@@ -156,7 +156,12 @@ function dataFields(text: string): Array<{ name: string; index: number }> {
 }
 
 function isJavascriptUrl(value: string): boolean {
-  return value.trim().toLowerCase().startsWith("javascript:");
+  const normalized = value.trim().toLowerCase();
+  return (
+    normalized.startsWith("javascript:") ||
+    normalized.startsWith("data:") ||
+    normalized.startsWith("vbscript:")
+  );
 }
 
 function rejectsAttribute(attr: Attr): boolean {
