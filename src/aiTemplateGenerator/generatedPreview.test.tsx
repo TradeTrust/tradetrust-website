@@ -83,6 +83,13 @@ describe("checkDraft markup validation", () => {
       '<a href="vbscript:msgbox(1)">x</a>',
       '<a href="data:text/html,hello">x</a>',
       '<img src="data:text/html,<script>alert(1)</script>">',
+      '<a href="java&#9;script:alert(1)">x</a>',
+      '<a href="java&#10;script:alert(1)">x</a>',
+      '<a href="java&#13;script:alert(1)">x</a>',
+      '<a href="&#1;javascript:alert(1)">x</a>',
+      '<a href="java&#127;script:alert(1)">x</a>',
+      '<a href="data&#9;:text/html,hello">x</a>',
+      '<img src="data&#1;:text/html,hello">',
     ].forEach((html) => {
       expect(markupErrors(html).length).toBeGreaterThan(0);
     });
@@ -272,7 +279,13 @@ describe("generated preview", () => {
     try {
       downloadZip(files.documentType, draft);
       if (!blob) throw new Error("download did not create a blob");
-      const text = await blob.text();
+      const archive = blob;
+      const text = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(archive);
+      });
       expect(text).toContain("credentialSubject.json");
       expect(text).toContain("context.json");
       expect(text).not.toContain("context.jsonld");
@@ -507,6 +520,63 @@ describe("field sync", () => {
     expect(JSON.parse(namedBlank.cs).credentialSubject.exporterName).toEqual({ key: "Name", value: "ABC" });
     expect(JSON.parse(namedBlank.cs).credentialSubject.vesselName).toEqual({ key: "vesselName", value: "" });
     expect(JSON.parse(namedBlank.ctx)["@context"].Document["@context"].vesselName["@id"]).toBe("doc:vesselName");
+  });
+
+  it("keeps a cleared field origin across a subject edit, including invalid JSON, and still treats a new blank as new", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const subject = JSON.parse(cleared.cs);
+    subject.credentialSubject.importerName = { key: "Buyer", value: "Changed" };
+    const edited = syncRename(cleared, { ...cleared, cs: JSON.stringify(subject) }, "cs");
+    const broken = syncRename(edited, { ...edited, cs: "{" }, "cs");
+    const restored = syncRename(broken, { ...broken, cs: edited.cs }, "cs");
+    const renamed = syncRename(
+      restored,
+      { ...restored, tpl: restored.tpl.replace('data-field=""', 'data-field="shipperName"') },
+      "tpl"
+    );
+    expect(JSON.parse(renamed.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(renamed.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(renamed.cs).credentialSubject.importerName).toEqual({ key: "Buyer", value: "Changed" });
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].shipperName["@id"]).toBe("doc:shipperName");
+
+    const withBlank = syncRename(edited, { ...edited, tpl: `${edited.tpl}<span data-field=""></span>` }, "tpl");
+    const namedBlank = syncRename(
+      withBlank,
+      { ...withBlank, tpl: replaceLast(withBlank.tpl, 'data-field=""', 'data-field="vesselName"') },
+      "tpl"
+    );
+    expect(JSON.parse(namedBlank.cs).credentialSubject.exporterName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(namedBlank.cs).credentialSubject.vesselName).toEqual({ key: "vesselName", value: "" });
+    expect(JSON.parse(namedBlank.ctx)["@context"].Document["@context"].vesselName["@id"]).toBe("doc:vesselName");
+  });
+
+  it("keeps a cleared field origin across a context edit, including invalid JSON", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const contextJson = JSON.parse(cleared.ctx);
+    contextJson["@context"].Document["@context"].importerName["@type"] = "xsd:token";
+    const edited = syncRename(cleared, { ...cleared, ctx: JSON.stringify(contextJson) }, "ctx");
+    const broken = syncRename(edited, { ...edited, ctx: "{" }, "ctx");
+    const restored = syncRename(broken, { ...broken, ctx: edited.ctx }, "ctx");
+    const renamed = syncRename(
+      restored,
+      { ...restored, tpl: restored.tpl.replace('data-field=""', 'data-field="shipperName"') },
+      "tpl"
+    );
+    expect(JSON.parse(renamed.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(renamed.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].shipperName).toEqual({
+      "@id": "doc:shipperName",
+      "@type": "xsd:string",
+    });
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].importerName["@type"]).toBe("xsd:token");
   });
 
   it("keeps the field data when an invalid data-field is corrected", () => {

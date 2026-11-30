@@ -157,6 +157,8 @@ function dataFields(text: string): Array<{ name: string; index: number }> {
 
 /** javascript: and vbscript: are never links. data: is blocked except data:image/, which signatures use. */
 function isUnsafeUrl(value: string): boolean {
+  // A raw C0 control or DEL can hide the scheme (java\tscript:, data\t:text/html). Reject those before the scheme check.
+  if (/[\u0000-\u001F\u007F]/.test(value)) return true;
   const normalized = value.trim().toLowerCase();
   if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")) return true;
   return normalized.startsWith("data:") && !normalized.startsWith("data:image/");
@@ -503,14 +505,26 @@ function alignedSources(beforeHtml: string, afterHtml: string): Array<number | n
   return byEdit ?? alignedByNames(before, after);
 }
 
-/** Positions where `longer` is `shorter` plus one contiguous insert. */
+/**
+ * Offsets where `longer` is `shorter` plus one contiguous insert.
+ * Those offsets are the inclusive interval from the common-suffix boundary
+ * through the common prefix. Every offset is kept so a later check can see
+ * that two placements disagree.
+ */
 function insertionPoints(shorter: string, longer: string): number[] {
   const extra = longer.length - shorter.length;
   if (extra <= 0) return [];
-  const points: number[] = [];
-  for (let at = 0; at <= shorter.length; at += 1) {
-    if (`${longer.slice(0, at)}${longer.slice(at + extra)}` === shorter) points.push(at);
+  let prefix = 0;
+  while (prefix < shorter.length && shorter[prefix] === longer[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < shorter.length && shorter[shorter.length - 1 - suffix] === longer[longer.length - 1 - suffix]) {
+    suffix += 1;
   }
+  const start = Math.max(0, shorter.length - suffix);
+  const end = Math.min(shorter.length, prefix);
+  if (start > end) return [];
+  const points: number[] = [];
+  for (let at = start; at <= end; at += 1) points.push(at);
   return points;
 }
 
@@ -640,8 +654,12 @@ export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileT
   const kind = edited === "cs" ? "cs" : "ctx";
   const before = namesIn(kind, previous[kind]);
   const after = namesIn(kind, next[kind]);
-  if (!before || !after) return next;
-  return applyNameChange(next, before, after, edited);
+  const carried = pendingOrigins(previous);
+  // A subject or context edit does not add a template slot. Keep each slot's
+  // pending origin, including when the JSON cannot be parsed. A later template
+  // edit still moves that field, and a new blank slot stays without an origin.
+  if (!before || !after) return rememberPendingFields(next, carried);
+  return rememberPendingFields(applyNameChange(next, before, after, edited), carried);
 }
 
 function renameSubjectKey(text: string, from: string, to: string): string {
