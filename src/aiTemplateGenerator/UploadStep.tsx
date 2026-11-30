@@ -222,7 +222,9 @@ export const UploadStep: FunctionComponent<UploadStepProps> = ({
             </button>
           </div>
           {signInUnavailable && (
-            <p className="mb-0 mt-2 text-xs text-[#5F6970]">Sign-in could not be loaded. Refresh the page and try again.</p>
+            <p className="mb-0 mt-2 text-xs text-[#5F6970]">
+              Sign-in could not be loaded. Refresh the page and try again.
+            </p>
           )}
         </div>
       )}
