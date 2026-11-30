@@ -81,6 +81,7 @@ interface UploadStepProps {
   rejectedLabel: string | null;
   quotaError: Step1ErrorCode | null;
   attemptsRemaining: number | null;
+  unlimited?: boolean;
   quotaState: "idle" | "loading" | "ready" | "unavailable";
   ackUtility: boolean;
   ackConfidential: boolean;
@@ -97,6 +98,7 @@ export const UploadStep: FunctionComponent<UploadStepProps> = ({
   rejectedLabel,
   quotaError,
   attemptsRemaining,
+  unlimited = false,
   quotaState,
   ackUtility,
   ackConfidential,
@@ -150,6 +152,7 @@ export const UploadStep: FunctionComponent<UploadStepProps> = ({
 
   const attemptsLabel = (() => {
     if (!signedIn) return "Sign in to see your attempts";
+    if (unlimited) return "Unlimited attempts";
     if (quotaError === "RATE_LIMITED" || attemptsRemaining === 0) return "0 AI attempts left today";
     if (quotaError) return "Service unavailable";
     if (quotaState === "loading") return "Checking attempts left today";

@@ -14,7 +14,7 @@ describe("getQuota", () => {
       json: async () => ({ attemptsRemaining: 2, message: "do not show" }),
     });
 
-    await expect(getQuota("token-a")).resolves.toEqual({ ok: true, attemptsRemaining: 2 });
+    await expect(getQuota("token-a")).resolves.toEqual({ ok: true, attemptsRemaining: 2, unlimited: false });
     expect(fetchMock).toHaveBeenCalledWith("/template-generator/quota", {
       method: "GET",
       headers: { Accept: "application/json", Authorization: "Bearer token-a" },

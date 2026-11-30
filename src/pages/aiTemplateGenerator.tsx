@@ -139,6 +139,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const [rejectedLabel, setRejectedLabel] = useState<string | null>(null);
   const [quotaError, setQuotaError] = useState<Step1ErrorCode | null>(null);
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
+  const [unlimited, setUnlimited] = useState(false);
   const [quotaState, setQuotaState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
   const [ackUtility, setAckUtility] = useState(false);
   const [ackConfidential, setAckConfidential] = useState(false);
@@ -175,6 +176,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     const token = session.idToken;
     if (!token) {
       setAttemptsRemaining(null);
+      setUnlimited(false);
       setQuotaError(null);
       setQuotaState("idle");
       return;
@@ -187,11 +189,13 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
       if (!stillCurrent()) return;
       if (result.ok) {
         setAttemptsRemaining(result.attemptsRemaining);
+        setUnlimited(result.unlimited);
         setQuotaError(null);
         setQuotaState("ready");
         return;
       }
       setAttemptsRemaining(null);
+      setUnlimited(false);
       if (result.code === "UNKNOWN") {
         setQuotaError(null);
         setQuotaState("unavailable");
@@ -288,6 +292,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     fileError,
     quotaError,
     attemptsRemaining,
+    unlimited,
   });
 
   return (
@@ -379,6 +384,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                   rejectedLabel={rejectedLabel}
                   quotaError={quotaError}
                   attemptsRemaining={attemptsRemaining}
+                  unlimited={unlimited}
                   quotaState={quotaState}
                   ackUtility={ackUtility}
                   ackConfidential={ackConfidential}

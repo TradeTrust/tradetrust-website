@@ -1,8 +1,17 @@
+import { buildInlineHtmlTemplateSrcdoc, INLINE_HTML_TEMPLATE_SANDBOX } from "@trustvc/trustvc";
 import { render, screen } from "@testing-library/react";
 import React from "react";
 import { TemplateFiles } from "./generate";
 import { ReviewStep } from "./ReviewStep";
-import { draftFromFiles, formatMarkup, formatStylesheet, generatedPreview, prettifyFile, syncRename } from "./templateFiles";
+import {
+  draftFromFiles,
+  formatMarkup,
+  formatStylesheet,
+  generatedPreview,
+  inlinePreviewDocument,
+  prettifyFile,
+  syncRename,
+} from "./templateFiles";
 
 const files: TemplateFiles = {
   documentType: "certificate-of-origin",
@@ -63,14 +72,36 @@ describe("generated preview", () => {
     expect(preview?.groups[0].fields[0]).toMatchObject({ label: "Name", value: "Treasury Wine Estates" });
   });
 
-  it("renders field cards and both preview views", () => {
+  it("renders the TrustVC template in a frame without allow-scripts", () => {
     render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    expect(screen.getByRole("tab", { name: "Generated template" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Treasury Wine Estates")).toBeInTheDocument();
-    expect(screen.getByText("East Meets West Fine Wines")).toBeInTheDocument();
-    expect(screen.getByText("Exporter")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /prettify html template/i })).toBeInTheDocument();
-    expect(document.body.innerHTML).toContain("sm:w-[273px]");
+    const frame = screen.getByTitle("Document");
+    const documentForPreview = inlinePreviewDocument(draftFromFiles(files), files.documentType);
+    expect(frame).toHaveAttribute("sandbox", INLINE_HTML_TEMPLATE_SANDBOX);
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-scripts");
+    expect(frame).toHaveAttribute("srcdoc", buildInlineHtmlTemplateSrcdoc(documentForPreview));
+    expect(frame.getAttribute("srcdoc")).toContain("Treasury Wine Estates");
+    expect(frame.getAttribute("srcdoc")).toContain("Content-Security-Policy");
+  });
+
+  it("shows markup in a credentialSubject value as text", () => {
+    const marked = {
+      ...files,
+      credentialSubject: {
+        ...files.credentialSubject,
+        exporterName: { key: "Name", value: '<img src="x" onerror="alert(1)">' },
+      },
+    };
+    render(<ReviewStep files={marked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    const srcdoc = screen.getByTitle("Document").getAttribute("srcdoc") || "";
+    expect(srcdoc).toContain("&lt;img");
+    expect(srcdoc).not.toContain('<img src="x"');
+  });
+
+  it("does not run a script pasted into the template", () => {
+    const attacked = { ...files, template: `${files.template}<script>window.__xss=1</script>` };
+    render(<ReviewStep files={attacked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+    expect(screen.queryByTitle("Document")).not.toBeInTheDocument();
   });
 
   it("shows the field name when the extracted value is empty", () => {
@@ -87,6 +118,20 @@ describe("generated preview", () => {
       fields: files.fields,
     });
     expect(preview?.groups[0].fields[0].value).toBe("exporterName");
+  });
+
+  it("shows an empty value as its field name in the inline preview", () => {
+    const empty = {
+      ...files,
+      credentialSubject: {
+        exporterName: { key: "Name", value: "" },
+        importerName: { key: "Name", value: "East Meets West Fine Wines" },
+      },
+    };
+    render(<ReviewStep files={empty} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    const srcdoc = screen.getByTitle("Document").getAttribute("srcdoc") || "";
+    expect(srcdoc).toContain(">exporterName<");
+    expect(srcdoc).toContain("East Meets West Fine Wines");
   });
 });
 

@@ -546,6 +546,28 @@ export function generatedPreview(
   return { title: title || humanizeDocumentType(source.documentType), subtitle, groups };
 }
 
+/** The document `renderInlineHtmlTemplate` renders. A blank value is shown as its field name. */
+export function inlinePreviewDocument(draft: DraftFiles, templateName: string): Record<string, unknown> | null {
+  if (checkHtml(draft.tpl).length || checkCss(draft.css).length) return null;
+  const parsed = subjectFrom(draft.cs);
+  if (!parsed.subject || parsed.issues.length) return null;
+  const credentialSubject: Record<string, string> = {};
+  Object.entries(parsed.subject).forEach(([name, entry]) => {
+    credentialSubject[name] = entry.value.trim() ? entry.value : name;
+  });
+  return {
+    credentialSubject,
+    renderMethod: {
+      type: "INLINE_HTML_TEMPLATE",
+      template: {
+        templateName: templateName || "document",
+        html: draft.tpl,
+        css: draft.css,
+      },
+    },
+  };
+}
+
 export function previewDocument(draft: DraftFiles): string | null {
   const subject = subjectFrom(draft.cs);
   if (!subject.subject || checkHtml(draft.tpl).length || checkCss(draft.css).length) return null;
