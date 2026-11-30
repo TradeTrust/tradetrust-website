@@ -54,9 +54,10 @@
     # Permissions Policy - Browser feature access control
     Permissions-Policy = "camera=(), microphone=(), geolocation=(), interest-cohort=(), payment=(), usb=(), bluetooth=(), magnetometer=(), gyroscope=(), accelerometer=(), autoplay=(), encrypted-media=(), fullscreen=(self), picture-in-picture=()"
     
-    # Cross-origin protection (CORP + COOP for Spectre mitigation)
+    # Cross-origin protection (CORP + COOP for Spectre mitigation).
+    # same-origin-allow-popups keeps Google's sign-in popup able to return a credential.
     Cross-Origin-Resource-Policy = "same-origin"
-    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
     # Cross-Origin-Embedder-Policy omitted - compatibility with Netlify deployment tools
 
     # Additional security headers
