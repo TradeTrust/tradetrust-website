@@ -1,11 +1,12 @@
 import { templateGeneratorUrl } from "./apiBase";
 import { adoptIssuedSession } from "./googleSession";
-import { shrinkForUpload } from "./shrinkForUpload";
+import { PdfPageLimitError, shrinkForUpload } from "./shrinkForUpload";
 import { UPLOAD_CAP_BYTES } from "./types";
 
 export const GENERATE_ERROR_CODES = [
   "INVALID_FILE_TYPE",
   "FILE_TOO_LARGE",
+  "PDF_TOO_MANY_PAGES",
   "UNREADABLE_FILE",
   "AI_TIMEOUT",
   "AI_INVALID_OUTPUT",
@@ -55,12 +56,15 @@ export function isGenerateErrorCode(value: string): value is GenerateErrorCode {
 
 async function prepareUpload(
   file: File
-): Promise<{ ok: true; file: File } | { ok: false; code: "UNREADABLE_FILE" | "FILE_TOO_LARGE" }> {
+): Promise<
+  { ok: true; file: File } | { ok: false; code: "UNREADABLE_FILE" | "FILE_TOO_LARGE" | "PDF_TOO_MANY_PAGES" }
+> {
   try {
     const upload = await shrinkForUpload(file);
     if (upload.size > UPLOAD_CAP_BYTES) return { ok: false, code: "FILE_TOO_LARGE" };
     return { ok: true, file: upload };
-  } catch {
+  } catch (error) {
+    if (error instanceof PdfPageLimitError) return { ok: false, code: "PDF_TOO_MANY_PAGES" };
     return { ok: false, code: "UNREADABLE_FILE" };
   }
 }

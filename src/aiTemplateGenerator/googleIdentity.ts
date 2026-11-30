@@ -4,8 +4,11 @@ import { getSnapshot, isAutoSignInDisabled, setIdToken, signOutSession } from ".
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 
 interface PromptMomentNotification {
-  isDismissedMoment?: () => boolean;
+  isNotDisplayed?: () => boolean;
   isSkippedMoment?: () => boolean;
+  isDismissedMoment?: () => boolean;
+  getDismissedReason?: () => string;
+  getMomentType?: () => string;
 }
 
 interface GoogleIdentityServices {
@@ -58,28 +61,43 @@ function loadGis(): Promise<void> {
   });
 }
 
-export function acceptCredential(credential?: string): void {
-  const accepted = Boolean(credential && setIdToken(credential));
-  if (accepted) trackTemplateEvent("sign_in");
+function settlePending(token: string | null): void {
   if (!pending) return;
   const resolve = pending;
   pending = null;
-  resolve(accepted ? credential ?? null : null);
+  resolve(token);
+}
+
+/** Closed without a credential. `credential_returned` waits for the credential callback. */
+function oneTapClosedWithoutCredential(notification: PromptMomentNotification): boolean {
+  if (notification.getDismissedReason?.() === "credential_returned") return false;
+  if (notification.isNotDisplayed?.() || notification.isSkippedMoment?.() || notification.isDismissedMoment?.()) {
+    return true;
+  }
+  const moment = notification.getMomentType?.();
+  return moment === "skipped" || moment === "dismissed";
+}
+
+export function acceptCredential(credential?: string): void {
+  const accepted = Boolean(credential && setIdToken(credential));
+  if (accepted) trackTemplateEvent("sign_in");
+  settlePending(accepted ? credential ?? null : null);
 }
 
 export function requestSignIn(): Promise<string | null> {
   const id = googleId();
   if (!id) return Promise.resolve(null);
   return new Promise((resolve) => {
-    if (pending) pending(null);
+    settlePending(null);
     pending = resolve;
-    id.prompt((notification) => {
-      const dismissed = Boolean(notification.isDismissedMoment?.() || notification.isSkippedMoment?.());
-      if (!dismissed || !pending) return;
-      const resolvePending = pending;
-      pending = null;
-      resolvePending(null);
-    });
+    try {
+      id.prompt((notification) => {
+        if (pending !== resolve || !oneTapClosedWithoutCredential(notification)) return;
+        settlePending(null);
+      });
+    } catch {
+      settlePending(null);
+    }
   });
 }
 

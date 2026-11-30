@@ -1,5 +1,7 @@
+import { Location } from "history";
 import React, { FunctionComponent, useCallback, useEffect, useRef, useState } from "react";
 import { Helmet } from "react-helmet";
+import { Prompt, useHistory } from "react-router";
 import { Page } from "../components/Layout/Page";
 import { trackTemplateEvent } from "../aiTemplateGenerator/analytics";
 import { canGenerate } from "../aiTemplateGenerator/canGenerate";
@@ -133,6 +135,7 @@ const Stepper: FunctionComponent<{ step: number; action?: React.ReactNode; notic
 };
 
 export const AiTemplateGeneratorPage: FunctionComponent = () => {
+  const history = useHistory();
   const session = useGoogleSession();
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<Step1ErrorCode | null>(null);
@@ -157,20 +160,47 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const generating = useRef(false);
   const leaveReason = useRef<"start_over" | "upload_new_document">("start_over");
   const reportedErrors = useRef(0);
+  const pendingLocation = useRef<Location | null>(null);
+  const allowNavigation = useRef(false);
+  const [exitTo, setExitTo] = useState<Location | null>(null);
+  const guardUnsavedWork = step >= 3 && !downloaded;
 
   useEffect(() => {
     if (!session.idToken) authResends.current = 0;
   }, [session.idToken]);
 
   useEffect(() => {
-    if (step < 3 || downloaded) return;
+    if (!guardUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [step, downloaded]);
+  }, [guardUnsavedWork]);
+
+  useEffect(() => {
+    if (!exitTo) return;
+    allowNavigation.current = true;
+    try {
+      history.push(exitTo);
+    } finally {
+      allowNavigation.current = false;
+    }
+  }, [exitTo, history]);
+
+  const handlePrompt = useCallback(
+    (location: Location) => {
+      if (allowNavigation.current) return true;
+      const here = `${history.location.pathname}${history.location.search}${history.location.hash}`;
+      const next = `${location.pathname}${location.search}${location.hash}`;
+      if (next === here) return true;
+      pendingLocation.current = location;
+      setLeave(true);
+      return false;
+    },
+    [history]
+  );
 
   useEffect(() => {
     const token = session.idToken;
@@ -204,7 +234,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
       setQuotaError(result.code);
       setQuotaState("ready");
     };
-    getQuota(token).then(async (result) => {
+    getQuota(token, stillCurrent).then(async (result) => {
       if (!stillCurrent()) return;
       if (!result.ok && result.code === "AUTH_REQUIRED" && authResends.current < 1) {
         authResends.current += 1;
@@ -214,7 +244,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
           apply(result);
           return;
         }
-        apply(await getQuota(next));
+        apply(await getQuota(next, stillCurrent));
         return;
       }
       apply(result);
@@ -275,10 +305,29 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     setIssueCount(0);
     reportedErrors.current = 0;
     reviewDraft.current = null;
+    pendingLocation.current = null;
+  };
+
+  const stay = () => {
+    pendingLocation.current = null;
+    setLeave(false);
+  };
+
+  const confirmLeave = () => {
+    const next = pendingLocation.current;
+    pendingLocation.current = null;
+    if (next) {
+      setLeave(false);
+      setExitTo(next);
+      return;
+    }
+    trackTemplateEvent(leaveReason.current, { step });
+    startOver();
   };
 
   const onReviewChange = useCallback((state: { draft: DraftFiles; issueCount: number }) => {
     reviewDraft.current = state.draft;
+    setDraft((current) => (current === state.draft ? current : state.draft));
     if (reportedErrors.current === 0 && state.issueCount > 0) trackTemplateEvent("template_error", { step: 3 });
     reportedErrors.current = state.issueCount;
     setIssueCount((current) => (current === state.issueCount ? current : state.issueCount));
@@ -300,6 +349,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
       <Helmet>
         <title>TradeTrust - AI Template Generator</title>
       </Helmet>
+      <Prompt when={guardUnsavedWork} message={handlePrompt} />
       <Page>
         <div className="text-[#424448]">
           <div className="flex flex-col items-start gap-3">
@@ -328,6 +378,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      pendingLocation.current = null;
                       leaveReason.current = "start_over";
                       setLeave(true);
                     }}
@@ -357,6 +408,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    pendingLocation.current = null;
                     leaveReason.current = "upload_new_document";
                     setLeave(true);
                   }}
@@ -425,8 +477,10 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                 <ReviewStep
                   files={files}
                   upload={file}
+                  draft={draft}
                   onReviewChange={onReviewChange}
                   onDownload={(next) => {
+                    reviewDraft.current = next;
                     setDraft(next);
                     setStep(4);
                   }}
@@ -448,14 +502,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
             </p>
           )}
         </div>
-        <LeaveDialog
-          open={leave}
-          onStay={() => setLeave(false)}
-          onLeave={() => {
-            trackTemplateEvent(leaveReason.current, { step });
-            startOver();
-          }}
-        />
+        <LeaveDialog open={leave} onStay={stay} onLeave={confirmLeave} />
       </Page>
     </>
   );

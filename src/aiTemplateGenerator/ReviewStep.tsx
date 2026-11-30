@@ -23,6 +23,8 @@ const TABS: Array<{ id: FileTab; label: string; name: string }> = [
 interface ReviewStepProps {
   files: TemplateFiles;
   upload: File | null;
+  /** Edited files owned by the page. Restored when this step mounts again. */
+  draft?: DraftFiles | null;
   onDownload: (draft: DraftFiles) => void;
   onReviewChange: (state: { draft: DraftFiles; issueCount: number }) => void;
 }
@@ -46,15 +48,23 @@ const InlineTemplatePreview: FunctionComponent<{ document: Record<string, unknow
   );
 };
 
-export const ReviewStep: FunctionComponent<ReviewStepProps> = ({ files, upload, onDownload, onReviewChange }) => {
+export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
+  files,
+  upload,
+  draft: savedDraft = null,
+  onDownload,
+  onReviewChange,
+}) => {
   const original = useMemo(() => draftFromFiles(files), [files]);
-  const [draft, setDraft] = useState<DraftFiles>(original);
-  const [valid, setValid] = useState<DraftFiles>(original);
+  const seed = savedDraft ?? original;
+  const [draft, setDraft] = useState<DraftFiles>(seed);
+  const [valid, setValid] = useState<DraftFiles>(() => (checkDraft(seed).length === 0 ? seed : original));
   const [tab, setTab] = useState<FileTab>("tpl");
   const [view, setView] = useState<"template" | "upload">("template");
   const [tip, setTip] = useState(false);
   const [formatNote, setFormatNote] = useState<string | null>(null);
   const [uploadUrl, setUploadUrl] = useState<string | null>(null);
+  const ignorePristineMount = useRef(savedDraft !== null && savedDraft !== original);
 
   const issues = checkDraft(draft);
   const changed = (Object.keys(original) as FileTab[]).some((key) => draft[key] !== original[key]);
@@ -65,8 +75,14 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({ files, upload, 
   );
 
   useEffect(() => {
+    // Mount used to report the generated files and replace a draft the page already stored.
+    if (ignorePristineMount.current && draft === original) {
+      ignorePristineMount.current = false;
+      return;
+    }
+    ignorePristineMount.current = false;
     onReviewChange({ draft, issueCount: issues.length });
-  }, [draft, issues.length, onReviewChange]);
+  }, [draft, issues.length, onReviewChange, original]);
 
   useEffect(() => {
     if (!upload) {

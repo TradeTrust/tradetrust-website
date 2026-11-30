@@ -1,7 +1,14 @@
 import { PDFDocument } from "pdf-lib";
-import { UPLOAD_CAP_BYTES } from "./types";
+import { MAX_PDF_PAGES, UPLOAD_CAP_BYTES } from "./types";
 
-const MAX_PDF_PAGES = 3;
+/** Thrown when a PDF is longer than the supported page limit. Pages are never dropped to continue. */
+export class PdfPageLimitError extends Error {
+  constructor() {
+    super("PDF_TOO_MANY_PAGES");
+    this.name = "PdfPageLimitError";
+  }
+}
+
 const IMAGE_SCALES = [1, 0.75, 0.5, 0.35, 0.25];
 const IMAGE_QUALITIES = [0.82, 0.66, 0.5, 0.38, 0.28];
 const PDF_SCALES = [1.2, 1, 0.8, 0.6, 0.45];
@@ -18,8 +25,16 @@ type PdfDocument = {
   destroy: () => Promise<void>;
 };
 type PdfjsModule = {
-  getDocument: (src: { data: Uint8Array; disableWorker?: boolean }) => { promise: Promise<PdfDocument> };
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: { data: Uint8Array; isEvalSupported?: boolean }) => {
+    promise: Promise<PdfDocument>;
+  };
 };
+
+declare module "!!file-loader!pdfjs-dist/legacy/build/pdf.worker.min.js" {
+  const src: string;
+  export default src;
+}
 
 function fileFromBytes(bytes: Uint8Array, name: string, type: string): File {
   const copy = new ArrayBuffer(bytes.byteLength);
@@ -38,7 +53,13 @@ function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   });
 }
 
-function drawJpeg(source: CanvasImageSource, sourceWidth: number, sourceHeight: number, scale: number, quality: number): Promise<Blob> {
+function drawJpeg(
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  scale: number,
+  quality: number
+): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(sourceWidth * scale));
   canvas.height = Math.max(1, Math.round(sourceHeight * scale));
@@ -72,10 +93,13 @@ async function shrinkImage(file: File): Promise<File> {
 
 async function shrinkPdf(file: File): Promise<File> {
   const pdfjs = (await import("pdfjs-dist/legacy/build/pdf")) as unknown as PdfjsModule;
+  const worker = await import("!!file-loader!pdfjs-dist/legacy/build/pdf.worker.min.js");
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
   const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await pdfjs.getDocument({ data, disableWorker: true }).promise;
+  const pdf = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
   try {
-    const count = Math.min(pdf.numPages, MAX_PDF_PAGES);
+    if (pdf.numPages > MAX_PDF_PAGES) throw new PdfPageLimitError();
+    const count = pdf.numPages;
     let smallest: Uint8Array | null = null;
     for (const scale of PDF_SCALES) {
       for (const quality of PDF_QUALITIES) {
@@ -106,7 +130,7 @@ async function shrinkPdf(file: File): Promise<File> {
   }
 }
 
-/** Leaves a file at or under 4 MB unchanged. A larger PDF, PNG, or JPG is reduced before upload. */
+/** Leaves a file at or under 4 MB unchanged. A larger PDF, PNG, or JPG is reduced before upload. A PDF over the page limit is rejected instead of dropping pages. */
 export async function shrinkForUpload(file: File): Promise<File> {
   if (file.size <= UPLOAD_CAP_BYTES) return file;
   const extension = extensionOf(file.name);

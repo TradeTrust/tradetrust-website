@@ -12,6 +12,11 @@ export type DraftFiles = {
 export type FileIssue = { tab: FileTab; line: number | null; message: string };
 
 const NAME_RULE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const BANNED_TAGS = new Set(["script", "iframe", "object", "embed", "link", "style", "form"]);
+const URL_ATTRIBUTES = new Set(["href", "src", "action", "formaction"]);
+const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
+const UNSAFE_TEMPLATE =
+  "The template is body content only. Scripts, frames, style tags and event handlers are not allowed.";
 const VOID_TAGS = new Set([
   "area",
   "base",
@@ -150,17 +155,44 @@ function dataFields(text: string): Array<{ name: string; index: number }> {
   return found;
 }
 
-function checkHtml(text: string): FileIssue[] {
+function isJavascriptUrl(value: string): boolean {
+  return value.trim().toLowerCase().startsWith("javascript:");
+}
+
+function rejectsAttribute(attr: Attr): boolean {
+  const name = attr.name.toLowerCase();
+  const local = attr.localName.toLowerCase();
+  if (name.startsWith("on") || local.startsWith("on")) return true;
+  if (!isJavascriptUrl(attr.value)) return false;
+  if (name === "xlink:href" || (local === "href" && attr.namespaceURI === XLINK_NAMESPACE)) return true;
+  return URL_ATTRIBUTES.has(name) || URL_ATTRIBUTES.has(local);
+}
+
+function markupIssue(text: string, needle: string): FileIssue {
+  const index = text.toLowerCase().indexOf(needle.toLowerCase());
+  return {
+    tab: "tpl",
+    line: index >= 0 ? lineOf(text, index) : null,
+    message: UNSAFE_TEMPLATE,
+  };
+}
+
+/** Parsed markup, so slash-separated attributes and decoded entities are visible. */
+function bannedMarkup(text: string): FileIssue[] {
   const issues: FileIssue[] = [];
-  const banned = /<\s*(script|iframe|object|embed|link|style|form)\b|javascript:|\son[a-z]+\s*=/gi;
-  let bannedMatch: RegExpExecArray | null;
-  while ((bannedMatch = banned.exec(text))) {
-    issues.push({
-      tab: "tpl",
-      line: lineOf(text, bannedMatch.index),
-      message: "The template is body content only. Scripts, frames, style tags and event handlers are not allowed.",
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  doc.querySelectorAll("*").forEach((element) => {
+    const tag = element.tagName.toLowerCase();
+    if (BANNED_TAGS.has(tag)) issues.push(markupIssue(text, `<${tag}`));
+    Array.from(element.attributes).forEach((attr) => {
+      if (rejectsAttribute(attr)) issues.push(markupIssue(text, attr.localName));
     });
-  }
+  });
+  return issues;
+}
+
+function checkHtml(text: string): FileIssue[] {
+  const issues: FileIssue[] = bannedMarkup(text);
   dataFields(text).forEach((field) => {
     if (!NAME_RULE.test(field.name)) {
       issues.push({
@@ -437,10 +469,46 @@ function namesIn(kind: "cs" | "ctx", text: string): string[] | null {
   return terms ? Object.keys(terms) : null;
 }
 
+/** The credentialSubject entry left unreferenced by an empty or invalid data-field, when there is only one. */
+function preservedField(previous: DraftFiles, toName: string): string | null {
+  const parsed = subjectFrom(previous.cs);
+  if (!parsed.subject) return null;
+  const used = new Set(
+    dataFields(previous.tpl)
+      .map((field) => field.name)
+      .filter((name) => NAME_RULE.test(name))
+  );
+  const candidates = Object.keys(parsed.subject).filter((name) => !used.has(name) && name !== toName);
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+/**
+ * Typing an empty or invalid data-field is not a rename or a removal.
+ * The credentialSubject value and @context term stay put, then follow the name once it is valid.
+ */
+function syncPendingTemplateName(previous: DraftFiles, next: DraftFiles): DraftFiles | null {
+  const before = dataFields(previous.tpl).map((field) => field.name);
+  const after = dataFields(next.tpl).map((field) => field.name);
+  if (before.length !== after.length) return null;
+  const changed = before.flatMap((name, index) => (name !== after[index] ? [index] : []));
+  if (changed.length === 0) return null;
+  const pending = changed.filter((index) => !NAME_RULE.test(before[index]) || !NAME_RULE.test(after[index]));
+  if (pending.length === 0 || pending.length !== changed.length) return null;
+  const becomingValid = pending.filter((index) => NAME_RULE.test(after[index]));
+  if (becomingValid.length === 0) return next;
+  if (becomingValid.length > 1) return null;
+  const toName = after[becomingValid[0]];
+  const source = preservedField(previous, toName);
+  if (!source) return null;
+  return withRenamedKey(next, source, toName, "tpl");
+}
+
 /** Keeps a field rename, addition, or removal in step across the HTML template, credentialSubject and @context. */
 export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileTab): DraftFiles {
   if (edited === "css") return next;
   if (edited === "tpl") {
+    const pending = syncPendingTemplateName(previous, next);
+    if (pending) return pending;
     return applyNameChange(
       next,
       uniqueNames(dataFields(previous.tpl).map((field) => field.name)),

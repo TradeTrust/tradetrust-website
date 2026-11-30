@@ -1,5 +1,5 @@
 import { templateGeneratorUrl } from "./apiBase";
-import { adoptIssuedSession } from "./googleSession";
+import { adoptIssuedSession, getSnapshot, GoogleSnapshot } from "./googleSession";
 import { isStep1ErrorCode, Step1ErrorCode } from "./types";
 
 export type QuotaResult =
@@ -10,8 +10,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** Reads GET /template-generator/quota. Any server message is ignored so it cannot reach the page. */
-export async function getQuota(idToken: string): Promise<QuotaResult> {
+function sameSignIn(started: GoogleSnapshot): boolean {
+  const current = getSnapshot();
+  return (
+    current.idToken === started.idToken &&
+    current.email === started.email &&
+    current.autoSignInDisabled === started.autoSignInDisabled
+  );
+}
+
+/**
+ * Reads GET /template-generator/quota. Any server message is ignored so it cannot reach the page.
+ * A returned session is stored only when this request's sign-in is still current.
+ */
+export async function getQuota(idToken: string, isSessionCurrent: () => boolean = () => true): Promise<QuotaResult> {
+  const started = getSnapshot();
   let response: Response;
   try {
     response = await fetch(templateGeneratorUrl("/template-generator/quota"), {
@@ -24,7 +37,7 @@ export async function getQuota(idToken: string): Promise<QuotaResult> {
   } catch {
     return { ok: false, code: "UNKNOWN" };
   }
-  adoptIssuedSession(response);
+  if (sameSignIn(started) && isSessionCurrent()) adoptIssuedSession(response);
 
   let body: unknown = null;
   try {

@@ -1,4 +1,4 @@
-import { Step1ErrorCode } from "./types";
+import { MAX_PDF_PAGES, Step1ErrorCode } from "./types";
 
 /** Shown beside the Google button before it can be used. */
 export const SIGN_IN_NOTICE =
@@ -45,6 +45,7 @@ export const READING_MESSAGE = "Please wait while we generate your template.";
 export const GENERATE_ERROR_TITLES: Record<string, string> = {
   ...STEP1_ERROR_TITLES,
   AI_TIMEOUT: "This took too long",
+  PDF_TOO_MANY_PAGES: "This PDF has too many pages",
   AI_INVALID_OUTPUT: "We couldn't produce a usable template from this document",
   SERVICE_DOWN: "The service is unavailable right now",
   NOT_A_DOCUMENT: "This doesn't look like a document we can make a template from",
@@ -54,6 +55,7 @@ export const GENERATE_ERROR_TITLES: Record<string, string> = {
 export const GENERATE_ERROR_MESSAGES: Record<string, string> = {
   ...STEP1_ERROR_MESSAGES,
   AI_TIMEOUT: "You can try again; this used one of today's attempts.",
+  PDF_TOO_MANY_PAGES: `Upload a PDF of ${MAX_PDF_PAGES} pages or fewer.`,
   AI_INVALID_OUTPUT: "You can try again; this used one of today's attempts.",
   SERVICE_DOWN: "Please try again later.",
   NOT_A_DOCUMENT: "Please upload a document, certificate, or a similar page.",

@@ -1,9 +1,10 @@
 import { buildInlineHtmlTemplateSrcdoc, INLINE_HTML_TEMPLATE_SANDBOX } from "@trustvc/trustvc";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { TemplateFiles } from "./generate";
 import { ReviewStep } from "./ReviewStep";
 import {
+  checkDraft,
   draftFromFiles,
   formatMarkup,
   formatStylesheet,
@@ -33,6 +34,52 @@ const files: TemplateFiles = {
   ],
   attemptsRemaining: 2,
 };
+
+describe("checkDraft markup validation", () => {
+  const draft = (tpl: string) => ({
+    tpl,
+    css: ".page{color:#424448}",
+    cs: JSON.stringify({ credentialSubject: {} }),
+    ctx: JSON.stringify({ "@context": {} }),
+  });
+  const markupErrors = (tpl: string) =>
+    checkDraft(draft(tpl)).filter((issue) => issue.tab === "tpl" && issue.message.includes("event handlers"));
+
+  it("accepts body content, including the text javascript:", () => {
+    expect(markupErrors("<h1>Certificate</h1><p>See javascript: only as text.</p>")).toEqual([]);
+    expect(markupErrors('<a href="https://example.com/javascript:guide">Guide</a>')).toEqual([]);
+    expect(markupErrors('<img src="data:image/png;base64,abc">')).toEqual([]);
+  });
+
+  it("rejects banned elements", () => {
+    ["script", "iframe", "object", "embed", "link", "style", "form"].forEach((tag) => {
+      const html = tag === "link" || tag === "embed" ? `<${tag}>` : `<${tag}></${tag}>`;
+      expect(markupErrors(html).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("rejects event attributes, including slash-separated names", () => {
+    expect(markupErrors('<div onclick="alert(1)">x</div>').length).toBeGreaterThan(0);
+    expect(markupErrors('<svg onload="alert(1)"></svg>').length).toBeGreaterThan(0);
+    expect(markupErrors('<img/src="x"/onerror="alert(1)">').length).toBeGreaterThan(0);
+    expect(markupErrors('<img src="x" /onerror="alert(1)">').length).toBeGreaterThan(0);
+  });
+
+  it("rejects javascript urls after trim and lowercase, including encoded schemes", () => {
+    [
+      '<a href="javascript:alert(1)">x</a>',
+      '<a href="  JaVaScRiPt:alert(1)">x</a>',
+      '<a href="&#106;avascript:alert(1)">x</a>',
+      '<a href="javascript&#58;alert(1)">x</a>',
+      '<img src="&#106;avascript:alert(1)">',
+      '<svg><a xlink:href="javascript:alert(1)">x</a></svg>',
+      '<div action="javascript:alert(1)"></div>',
+      '<button formaction="&#106;avascript:alert(1)">go</button>',
+    ].forEach((html) => {
+      expect(markupErrors(html).length).toBeGreaterThan(0);
+    });
+  });
+});
 
 describe("template file formatting", () => {
   it("breaks a minified template and stylesheet onto indented lines", () => {
@@ -120,6 +167,39 @@ describe("generated preview", () => {
     expect(preview?.groups[0].fields[0].value).toBe("exporterName");
   });
 
+  it("restores a page-owned draft after remount and keeps it for download", () => {
+    const original = draftFromFiles(files);
+    const saved = { ...original, tpl: original.tpl.replace("Certificate of Origin", "Edited Certificate") };
+    const onReviewChange = jest.fn();
+    const onDownload = jest.fn();
+
+    const first = render(
+      <ReviewStep files={files} upload={null} draft={saved} onDownload={onDownload} onReviewChange={onReviewChange} />
+    );
+
+    expect(screen.getByRole("textbox", { name: "HTML template (editable)" })).toHaveValue(saved.tpl);
+    expect(onReviewChange).toHaveBeenCalled();
+    onReviewChange.mock.calls.forEach(([state]) => {
+      expect(state.draft.tpl).toBe(saved.tpl);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+    expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ tpl: saved.tpl }));
+
+    first.unmount();
+    onReviewChange.mockClear();
+    onDownload.mockClear();
+
+    render(
+      <ReviewStep files={files} upload={null} draft={saved} onDownload={onDownload} onReviewChange={onReviewChange} />
+    );
+    expect(screen.getByRole("textbox", { name: "HTML template (editable)" })).toHaveValue(saved.tpl);
+    onReviewChange.mock.calls.forEach(([state]) => {
+      expect(state.draft.tpl).toBe(saved.tpl);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Download files" }));
+    expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ tpl: saved.tpl }));
+  });
+
   it("shows an empty value as its field name in the inline preview", () => {
     const empty = {
       ...files,
@@ -205,5 +285,55 @@ describe("field sync", () => {
     expect(next.cs).toContain('"exporterName"');
     expect(next.ctx).toContain("exporterName");
     expect(next.cs).not.toContain("1bad");
+  });
+
+  it("keeps the field data and context term when a data-field is cleared and typed again", () => {
+    const ctx = JSON.parse(base.ctx);
+    ctx["@context"].Document["@context"].exporterName = {
+      "@id": "https://example.test/fields/exporter",
+      "@type": "xsd:token",
+    };
+    const draft = { ...base, ctx: JSON.stringify(ctx) };
+    const cleared = syncRename(
+      draft,
+      { ...draft, tpl: draft.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const retyped = syncRename(
+      cleared,
+      { ...cleared, tpl: cleared.tpl.replace('data-field=""', 'data-field="exporterName"') },
+      "tpl"
+    );
+    expect(JSON.parse(retyped.cs).credentialSubject.exporterName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].exporterName).toEqual({
+      "@id": "https://example.test/fields/exporter",
+      "@type": "xsd:token",
+    });
+
+    const renamed = syncRename(
+      cleared,
+      { ...cleared, tpl: cleared.tpl.replace('data-field=""', 'data-field="shipperName"') },
+      "tpl"
+    );
+    expect(JSON.parse(renamed.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(renamed.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].shipperName).toEqual({
+      "@id": "https://example.test/fields/exporter",
+      "@type": "xsd:token",
+    });
+    expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].exporterName).toBeUndefined();
+    expect(JSON.parse(renamed.cs).credentialSubject.importerName).toEqual({ key: "Name", value: "XYZ" });
+  });
+
+  it("keeps the field data when an invalid data-field is corrected", () => {
+    const invalid = syncRename(base, { ...base, tpl: base.tpl.replace("exporterName", "1bad") }, "tpl");
+    const retyped = syncRename(invalid, { ...invalid, tpl: invalid.tpl.replace("1bad", "shipperName") }, "tpl");
+    expect(JSON.parse(retyped.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(retyped.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].shipperName).toEqual({
+      "@id": "doc:shipperName",
+      "@type": "xsd:string",
+    });
+    expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].exporterName).toBeUndefined();
   });
 });

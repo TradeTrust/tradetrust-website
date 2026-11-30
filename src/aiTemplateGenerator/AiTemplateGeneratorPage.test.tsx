@@ -1,12 +1,67 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React, { useState } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route } from "react-router-dom";
 import { Footer } from "../components/Layout/Footer";
-import { NavigationBar, useLayoutNavItems } from "../components/Layout/NavigationBar";
+import { useLayoutNavItems } from "../components/Layout/NavigationBar";
+import { NavigationBar } from "../components/NavigationBar";
 import { STEP1_ERROR_MESSAGES, STEP_TITLES } from "./copy";
+import { generateTemplate, TemplateFiles } from "./generate";
 import { resetGoogleIdentityForTests, signOut } from "./googleIdentity";
 import { resetGoogleSessionForTests, setIdToken } from "./googleSession";
 import { AiTemplateGeneratorPage } from "../pages/aiTemplateGenerator";
+
+jest.mock("../../PRIVACY_POLICY.md", () => "privacy");
+jest.mock("../../TERMS_OF_USE.md", () => "terms");
+
+jest.mock("@tradetrust-tt/decentralized-renderer-react-components", () => ({
+  FrameConnector: () => null,
+  renderDocument: jest.fn(),
+  FrameActions: {},
+  HostActions: {},
+}));
+
+jest.mock("./generate", () => {
+  const actual = jest.requireActual("./generate");
+  return {
+    ...actual,
+    generateTemplate: jest.fn(),
+  };
+});
+
+jest.mock("./ReviewStep", () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const mockReact = require("react") as typeof import("react");
+  return {
+    ReviewStep: ({
+      onReviewChange,
+    }: {
+      onReviewChange: (state: {
+        draft: { tpl: string; css: string; cs: string; ctx: string };
+        issueCount: number;
+      }) => void;
+    }) => {
+      mockReact.useEffect(() => {
+        onReviewChange({
+          draft: { tpl: "<div></div>", css: "", cs: "{}", ctx: "{}" },
+          issueCount: 0,
+        });
+      }, [onReviewChange]);
+      return null;
+    },
+  };
+});
+
+const generateTemplateMock = generateTemplate as jest.Mock;
+
+const generatedFiles: TemplateFiles = {
+  documentType: "certificate-of-origin",
+  template: "<h1>Certificate</h1>",
+  stylesheet: ".page{color:#424448}",
+  credentialSubject: { exporterName: { key: "Name", value: "Ada" } },
+  context: { "@context": { exporterName: "https://example.test/exporterName" } },
+  fields: [{ id: "exporterName", label: "Name", name: "exporterName", group: "Exporter", type: "string" }],
+  attemptsRemaining: 2,
+};
 
 function jwt(expSecondsFromNow: number): string {
   const encode = (value: Record<string, unknown>) => btoa(JSON.stringify(value));
@@ -61,6 +116,7 @@ describe("AI Template Generator page", () => {
 
   afterEach(() => {
     delete window.google;
+    generateTemplateMock.mockReset();
   });
 
   function renderPage() {
@@ -116,6 +172,7 @@ describe("AI Template Generator page", () => {
   });
 
   it("shows each step-1 error message and never the raw server text", async () => {
+    const google = installGoogle();
     const cases: Array<[string, Record<string, unknown>, number]> = [
       ["INVALID_FILE_TYPE", { code: "INVALID_FILE_TYPE", message: "raw invalid" }, 415],
       ["FILE_TOO_LARGE", { code: "FILE_TOO_LARGE", message: "raw large" }, 413],
@@ -127,6 +184,13 @@ describe("AI Template Generator page", () => {
     ];
 
     for (const [code, body, status] of cases) {
+      // A dismissed One Tap prompt lets requestSignIn() finish so the quota error can render.
+      // The resend test covers a prompt that returns a new credential instead.
+      if (code === "AUTH_REQUIRED") {
+        google.prompt.mockImplementation((listener?: (notification: { isDismissedMoment?: () => boolean }) => void) => {
+          listener?.({ isDismissedMoment: () => true });
+        });
+      }
       fetchMock.mockResolvedValue({
         ok: false,
         status,
@@ -185,4 +249,100 @@ describe("AI Template Generator page", () => {
     expect(screen.queryByTestId("sign-out")).not.toBeInTheDocument();
     expect(signOut).toBeDefined();
   });
+
+  function renderRoutedPage() {
+    return render(
+      <MemoryRouter initialEntries={["/ai-template-generator"]}>
+        <Route path="/ai-template-generator">
+          <Shell />
+        </Route>
+        <Route path="/" exact>
+          <div>Verify documents page</div>
+        </Route>
+      </MemoryRouter>
+    );
+  }
+
+  async function reachReviewStep() {
+    act(() => {
+      setIdToken(jwt(3600));
+    });
+    await waitFor(() => expect(screen.getByTestId("attempts-remaining")).toHaveTextContent("2 AI attempts left today"));
+    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "certificate.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("template-file-input"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId("upload-file-0")).toHaveTextContent("certificate.pdf"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /reference utility provided as-is/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /no personal data or confidential information/i }));
+    fireEvent.click(screen.getByTestId("generate-template"));
+    await waitFor(() => expect(screen.getByTestId("reading-ready")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[2]), { timeout: 4000 });
+  }
+
+  it("lets a step-1 link change routes without the leave dialog", () => {
+    renderRoutedPage();
+    fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
+    expect(screen.queryByRole("heading", { name: "Leave without downloading?" })).not.toBeInTheDocument();
+    expect(screen.getByText("Verify documents page")).toBeInTheDocument();
+  });
+
+  it("routes an in-app leave through the leave dialog until the template is downloaded", async () => {
+    generateTemplateMock.mockResolvedValue({ ok: true, files: generatedFiles });
+    const addEventListener = jest.spyOn(window, "addEventListener");
+
+    try {
+      renderRoutedPage();
+      await reachReviewStep();
+
+      const warn = addEventListener.mock.calls.find(([type]) => type === "beforeunload")?.[1] as
+        | ((event: BeforeUnloadEvent) => void)
+        | undefined;
+      const unload = new Event("beforeunload", { cancelable: true });
+      warn?.(unload as BeforeUnloadEvent);
+      expect(unload.defaultPrevented).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+      fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
+      expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[0]);
+      expect(screen.queryByText("Verify documents page")).not.toBeInTheDocument();
+
+      await reachReviewStep();
+      fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
+      expect(screen.getByRole("heading", { name: "Leave without downloading?" })).toBeInTheDocument();
+      expect(screen.queryByText("Verify documents page")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Stay on this page" }));
+      expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[2]);
+
+      fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
+      fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
+      expect(screen.getByText("Verify documents page")).toBeInTheDocument();
+      expect(screen.queryByTestId("page-title")).not.toBeInTheDocument();
+    } finally {
+      addEventListener.mockRestore();
+    }
+  }, 20000);
+
+  it("allows an in-app route change after the template is downloaded", async () => {
+    generateTemplateMock.mockResolvedValue({ ok: true, files: generatedFiles });
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => "blob:template");
+    URL.revokeObjectURL = jest.fn();
+
+    try {
+      renderRoutedPage();
+      await reachReviewStep();
+      fireEvent.click(screen.getByRole("button", { name: "Download files", exact: true }));
+      await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[3]));
+      fireEvent.click(screen.getByRole("checkbox", { name: /not saved/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
+      expect(screen.getByText(/Downloaded\. This session has ended/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("link", { name: "Verify Documents" }));
+      expect(screen.queryByRole("heading", { name: "Leave without downloading?" })).not.toBeInTheDocument();
+      expect(screen.getByText("Verify documents page")).toBeInTheDocument();
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  }, 20000);
 });
