@@ -391,6 +391,24 @@ describe("field sync", () => {
     expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].exporterName).toBeUndefined();
   });
 
+  it("does not give a blank inserted before a cleared field that field's origin", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const prepended = syncRename(cleared, { ...cleared, tpl: `<span data-field=""></span>${cleared.tpl}` }, "tpl");
+    const namedNew = syncRename(
+      prepended,
+      { ...prepended, tpl: prepended.tpl.replace('data-field=""', 'data-field="vesselName"') },
+      "tpl"
+    );
+    expect(JSON.parse(namedNew.cs).credentialSubject.vesselName).toEqual({ key: "vesselName", value: "" });
+    expect(JSON.parse(namedNew.cs).credentialSubject.exporterName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(namedNew.ctx)["@context"].Document["@context"].vesselName["@id"]).toBe("doc:vesselName");
+    expect(JSON.parse(namedNew.ctx)["@context"].Document["@context"].exporterName["@id"]).toBe("doc:exporterName");
+  });
+
   it("does not give a new blank field an unused credentialSubject entry", () => {
     const subject = JSON.parse(base.cs);
     subject.credentialSubject.orphanNote = { key: "Note", value: "keep me" };

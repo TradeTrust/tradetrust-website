@@ -1,3 +1,12 @@
+# Quota and generate. Kept above the SPA catch-all so these paths reach the API
+# even when the page was built without TEMPLATE_GENERATOR_API_URL.
+[[redirects]]
+  from = "/template-generator/*"
+  to = "https://ai-backend.dev.tradetrust.io/template-generator/:splat"
+  status = 200
+  force = true
+  conditions = { Host = ["ref.tradetrust.io", "dev.tradetrust.io"] }
+
 [[redirects]]
   from = "/resources"
   to = "/learn"
@@ -7,6 +16,12 @@
   to = "https://www.form.gov.sg/635f32c5001b2d0011fff09b"
 
 [context.deploy-preview]
+  [[redirects]]
+    from = "/template-generator/*"
+    to = "https://ai-backend.dev.tradetrust.io/template-generator/:splat"
+    status = 200
+    force = true
+
   [[redirects]]
     from = "/*"
     to = "/index.html"

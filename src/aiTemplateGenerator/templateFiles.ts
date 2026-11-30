@@ -489,23 +489,95 @@ function subjectHasKey(text: string, name: string): boolean {
   return Boolean(subject && Object.prototype.hasOwnProperty.call(subject, name));
 }
 
-/** Equal length keeps each slot. A longer or shorter list keeps slots whose names still match, in order. */
-function alignedSources(before: string[], after: string[]): Array<number | null> {
+/** A blank name is not an identity. Only a real field name can match another slot by text. */
+function sameStableName(left: string, right: string): boolean {
+  return left === right && NAME_RULE.test(left);
+}
+
+/** Equal length keeps each slot. Otherwise a single inserted or deleted span keeps the other slots. */
+function alignedSources(beforeHtml: string, afterHtml: string): Array<number | null> {
+  const before = dataFields(beforeHtml).map((field) => field.name);
+  const after = dataFields(afterHtml).map((field) => field.name);
   if (before.length === after.length) return after.map((_, index) => index);
+  const byEdit = sourcesFromEdit(beforeHtml, afterHtml);
+  return byEdit ?? alignedByNames(before, after);
+}
+
+/** Positions where `longer` is `shorter` plus one contiguous insert. */
+function insertionPoints(shorter: string, longer: string): number[] {
+  const extra = longer.length - shorter.length;
+  if (extra <= 0) return [];
+  const points: number[] = [];
+  for (let at = 0; at <= shorter.length; at += 1) {
+    if (`${longer.slice(0, at)}${longer.slice(at + extra)}` === shorter) points.push(at);
+  }
+  return points;
+}
+
+function agreedSources(candidates: Array<Array<number | null> | null>): Array<number | null> | null {
+  const usable = candidates.filter((sources): sources is Array<number | null> => sources !== null);
+  if (usable.length === 0) return null;
+  const first = JSON.stringify(usable[0]);
+  return usable.every((sources) => JSON.stringify(sources) === first) ? usable[0] : null;
+}
+
+function sourcesFromEdit(beforeHtml: string, afterHtml: string): Array<number | null> | null {
+  if (afterHtml.length > beforeHtml.length) {
+    return agreedSources(
+      insertionPoints(beforeHtml, afterHtml).map((at) => sourcesAfterInsertion(beforeHtml, afterHtml, at))
+    );
+  }
+  if (beforeHtml.length > afterHtml.length) {
+    return agreedSources(
+      insertionPoints(afterHtml, beforeHtml).map((at) => sourcesAfterDeletion(beforeHtml, afterHtml, at))
+    );
+  }
+  return null;
+}
+
+function sourcesAfterInsertion(beforeHtml: string, afterHtml: string, at: number): Array<number | null> | null {
+  const extra = afterHtml.length - beforeHtml.length;
+  const beforeCount = dataFields(beforeHtml).length;
+  const sources: Array<number | null> = [];
+  let from = 0;
+  const inserted = dataFields(afterHtml).some((field) => {
+    if (field.index >= at && field.index < at + extra) {
+      sources.push(null);
+      return false;
+    }
+    if (from >= beforeCount) return true;
+    sources.push(from);
+    from += 1;
+    return false;
+  });
+  return !inserted && from === beforeCount ? sources : null;
+}
+
+function sourcesAfterDeletion(beforeHtml: string, afterHtml: string, at: number): Array<number | null> | null {
+  const removed = beforeHtml.length - afterHtml.length;
+  const sources: Array<number | null> = [];
+  dataFields(beforeHtml).forEach((field, index) => {
+    if (field.index >= at && field.index < at + removed) return;
+    sources.push(index);
+  });
+  return sources.length === dataFields(afterHtml).length ? sources : null;
+}
+
+/** Fallback when the edit is not one contiguous insert or delete. Blank names do not match each other. */
+function alignedByNames(before: string[], after: string[]): Array<number | null> {
   const scores: number[][] = Array.from({ length: before.length + 1 }, () => Array(after.length + 1).fill(0));
   for (let row = before.length - 1; row >= 0; row -= 1) {
     for (let column = after.length - 1; column >= 0; column -= 1) {
-      scores[row][column] =
-        before[row] === after[column]
-          ? scores[row + 1][column + 1] + 1
-          : Math.max(scores[row + 1][column], scores[row][column + 1]);
+      scores[row][column] = sameStableName(before[row], after[column])
+        ? scores[row + 1][column + 1] + 1
+        : Math.max(scores[row + 1][column], scores[row][column + 1]);
     }
   }
   const sources: Array<number | null> = Array(after.length).fill(null);
   let row = 0;
   let column = 0;
   while (row < before.length && column < after.length) {
-    if (before[row] === after[column]) {
+    if (sameStableName(before[row], after[column])) {
       sources[column] = row;
       row += 1;
       column += 1;
@@ -515,8 +587,10 @@ function alignedSources(before: string[], after: string[]): Array<number | null>
   return sources;
 }
 
-function originsAfter(before: string[], after: string[], prior: string[]): string[] {
-  return alignedSources(before, after).map((from, index) => {
+function originsAfter(beforeHtml: string, afterHtml: string, prior: string[]): string[] {
+  const before = dataFields(beforeHtml).map((field) => field.name);
+  const after = dataFields(afterHtml).map((field) => field.name);
+  return alignedSources(beforeHtml, afterHtml).map((from, index) => {
     if (from === null) return "";
     const carried = prior[from] || "";
     if (carried && !NAME_RULE.test(after[index])) return carried;
@@ -538,7 +612,7 @@ function syncPendingTemplateName(previous: DraftFiles, next: DraftFiles): DraftF
   const pending = changed.filter((index) => !NAME_RULE.test(before[index]) || !NAME_RULE.test(after[index]));
   if (pending.length === 0 || pending.length !== changed.length) return null;
   const prior = pendingOrigins(previous);
-  const origins = originsAfter(before, after, prior);
+  const origins = originsAfter(previous.tpl, next.tpl, prior);
   const becomingValid = pending.filter((index) => NAME_RULE.test(after[index]));
   if (becomingValid.length === 0) return rememberPendingFields(next, origins);
   if (becomingValid.length > 1) return null;
@@ -560,7 +634,7 @@ export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileT
     const after = dataFields(next.tpl).map((field) => field.name);
     return rememberPendingFields(
       applyNameChange(next, uniqueNames(before), uniqueNames(after), "tpl"),
-      originsAfter(before, after, pendingOrigins(previous))
+      originsAfter(previous.tpl, next.tpl, pendingOrigins(previous))
     );
   }
   const kind = edited === "cs" ? "cs" : "ctx";
