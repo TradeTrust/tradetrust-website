@@ -1,15 +1,15 @@
-import { buildInlineHtmlTemplateSrcdoc, INLINE_HTML_TEMPLATE_SANDBOX } from "@trustvc/trustvc";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import React from "react";
 import { TemplateFiles } from "./generate";
 import { ReviewStep } from "./ReviewStep";
 import {
   checkDraft,
+  clearedSubject,
+  downloadZip,
   draftFromFiles,
   formatMarkup,
   formatStylesheet,
   generatedPreview,
-  inlinePreviewDocument,
   prettifyFile,
   syncRename,
 } from "./templateFiles";
@@ -137,15 +137,17 @@ describe("generated preview", () => {
     expect(preview?.groups[0].fields[0]).toMatchObject({ label: "Name", value: "Treasury Wine Estates" });
   });
 
-  it("renders the TrustVC template in a frame without allow-scripts", () => {
+  it("renders the generated template as grouped field cards", () => {
     render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const frame = screen.getByTitle("Document");
-    const documentForPreview = inlinePreviewDocument(draftFromFiles(files), files.documentType);
-    expect(frame).toHaveAttribute("sandbox", INLINE_HTML_TEMPLATE_SANDBOX);
-    expect(frame.getAttribute("sandbox")).not.toContain("allow-scripts");
-    expect(frame).toHaveAttribute("srcdoc", buildInlineHtmlTemplateSrcdoc(documentForPreview));
-    expect(frame.getAttribute("srcdoc")).toContain("Treasury Wine Estates");
-    expect(frame.getAttribute("srcdoc")).toContain("Content-Security-Policy");
+    const preview = screen.getByRole("article", { name: "Generated template" });
+    expect(within(preview).getByRole("heading", { name: "Certificate of Origin" })).toBeInTheDocument();
+    expect(within(preview).getByText("Form for China-Australia Free Trade Agreement")).toBeInTheDocument();
+    expect(within(preview).getByText("Exporter")).toBeInTheDocument();
+    expect(within(preview).getByText("Importer")).toBeInTheDocument();
+    expect(within(preview).getAllByText("Name")).toHaveLength(2);
+    expect(within(preview).getByText("Treasury Wine Estates")).toBeInTheDocument();
+    expect(within(preview).getByText("East Meets West Fine Wines")).toBeInTheDocument();
+    expect(screen.queryByTitle("Document")).not.toBeInTheDocument();
   });
 
   it("shows markup in a credentialSubject value as text", () => {
@@ -157,15 +159,33 @@ describe("generated preview", () => {
       },
     };
     render(<ReviewStep files={marked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const srcdoc = screen.getByTitle("Document").getAttribute("srcdoc") || "";
-    expect(srcdoc).toContain("&lt;img");
-    expect(srcdoc).not.toContain('<img src="x"');
+    const preview = screen.getByRole("article", { name: "Generated template" });
+    expect(within(preview).getByText('<img src="x" onerror="alert(1)">')).toBeInTheDocument();
+    expect(preview.querySelector("img")).toBeNull();
+    expect(preview.innerHTML).not.toContain('<img src="x"');
+  });
+
+  it("renders a data-image credentialSubject value as an image", () => {
+    const src = "data:image/png;base64,iVBORw0KGgo=";
+    const signed = {
+      ...files,
+      credentialSubject: {
+        ...files.credentialSubject,
+        exporterName: { key: "Signature", value: src },
+      },
+    };
+    render(<ReviewStep files={signed} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    const preview = screen.getByRole("article", { name: "Generated template" });
+    expect(within(preview).getByRole("img", { name: "Signature" })).toHaveAttribute("src", src);
+    expect(within(preview).queryByText(src)).not.toBeInTheDocument();
   });
 
   it("does not run a script pasted into the template", () => {
     const attacked = { ...files, template: `${files.template}<script>window.__xss=1</script>` };
     render(<ReviewStep files={attacked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+    expect(screen.queryByRole("article", { name: "Generated template" })).not.toBeInTheDocument();
+    expect(screen.getByText("The preview appears when the four files are valid.")).toBeInTheDocument();
     expect(screen.queryByTitle("Document")).not.toBeInTheDocument();
   });
 
@@ -218,7 +238,7 @@ describe("generated preview", () => {
     expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ tpl: saved.tpl }));
   });
 
-  it("shows an empty value as its field name in the inline preview", () => {
+  it("shows an empty value as its field name in the preview", () => {
     const empty = {
       ...files,
       credentialSubject: {
@@ -227,9 +247,36 @@ describe("generated preview", () => {
       },
     };
     render(<ReviewStep files={empty} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const srcdoc = screen.getByTitle("Document").getAttribute("srcdoc") || "";
-    expect(srcdoc).toContain(">exporterName<");
-    expect(srcdoc).toContain("East Meets West Fine Wines");
+    const preview = screen.getByRole("article", { name: "Generated template" });
+    expect(within(preview).getByText("exporterName")).toBeInTheDocument();
+    expect(within(preview).getByText("East Meets West Fine Wines")).toBeInTheDocument();
+  });
+
+  it("downloads credentialSubject with keys and labels and empty values", async () => {
+    const draft = draftFromFiles(files);
+    expect(JSON.parse(clearedSubject(draft.cs))).toEqual({
+      credentialSubject: {
+        exporterName: { key: "Name", value: "" },
+        importerName: { key: "Name", value: "" },
+      },
+    });
+    const createObjectURL = jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
+    const revokeObjectURL = jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    downloadZip(files.documentType, draft);
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    const text = await blob.text();
+    expect(text).toContain("credentialSubject.json");
+    expect(text).toContain("context.json");
+    expect(text).not.toContain("context.jsonld");
+    expect(text).toContain('"exporterName"');
+    expect(text).toContain('"key": "Name"');
+    expect(text).toContain('"value": ""');
+    expect(text).not.toContain("Treasury Wine Estates");
+    expect(text).not.toContain("East Meets West Fine Wines");
+    click.mockRestore();
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
   });
 });
 

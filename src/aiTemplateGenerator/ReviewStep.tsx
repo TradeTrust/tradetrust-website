@@ -1,4 +1,3 @@
-import { renderInlineHtmlTemplate } from "@trustvc/trustvc";
 import React, { FunctionComponent, useEffect, useMemo, useRef, useState } from "react";
 import { trackTemplateEvent } from "./analytics";
 import { TemplateField, TemplateFiles } from "./generate";
@@ -6,9 +5,10 @@ import {
   DraftFiles,
   FILE_NOTES,
   FileTab,
+  GeneratedPreview,
   checkDraft,
   draftFromFiles,
-  inlinePreviewDocument,
+  generatedPreview,
   prettifyFile,
   syncRename,
 } from "./templateFiles";
@@ -29,26 +29,55 @@ interface ReviewStepProps {
   onReviewChange: (state: { draft: DraftFiles; issueCount: number }) => void;
 }
 
-const InlineTemplatePreview: FunctionComponent<{ document: Record<string, unknown> | null }> = ({ document }) => {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const node = host.current;
-    if (!node || !document) return;
-    renderInlineHtmlTemplate(document, node);
-  }, [document]);
-  if (!document) {
-    return (
-      <p className="m-0 font-jakarta text-sm text-[#636569]">The preview appears when the four files are valid.</p>
-    );
-  }
+function imageSource(value: string): string | null {
+  const trimmed = value.trim();
+  return /^data:image\//i.test(trimmed) ? trimmed : null;
+}
+
+const PreviewField: FunctionComponent<{ label: string; value: string }> = ({ label, value }) => {
+  const src = imageSource(value);
   return (
-    <div
-      ref={host}
-      data-testid="inline-template-preview"
-      className="w-full overflow-hidden rounded-lg border border-[#E2E3E7] bg-white"
-    />
+    <div className="w-full rounded border border-[#E2E3E7] bg-white px-3 py-2.5 sm:w-[273px]">
+      <p className="m-0 font-jakarta text-[10px] font-medium uppercase leading-normal tracking-[1px] text-[#636569]">
+        {label}
+      </p>
+      {src ? (
+        <img src={src} alt={label} className="mt-1 block max-h-40 max-w-full object-contain" />
+      ) : (
+        <p className="m-0 mt-1 min-h-[16px] break-words font-jakarta text-[13px] font-bold leading-normal text-[#424448]">
+          {value}
+        </p>
+      )}
+    </div>
   );
 };
+
+const GeneratedTemplateView: FunctionComponent<{ preview: GeneratedPreview }> = ({ preview }) => (
+  <article aria-label="Generated template" className="w-full rounded-lg border border-[#E2E3E7] bg-white p-6">
+    <h3 className="m-0 border-b-2 border-[#2D5FAA] pb-3 font-jakarta text-[19px] font-bold leading-normal tracking-[0.38px] text-[#2D5FAA]">
+      {preview.title}
+    </h3>
+    {preview.subtitle && (
+      <p className="mb-0 mt-1 font-jakarta text-[11px] font-medium uppercase leading-normal tracking-[1.32px] text-[#636569]">
+        {preview.subtitle}
+      </p>
+    )}
+    {preview.groups.map((group) => (
+      <div key={group.name || "fields"} className="flex flex-col gap-2 pt-4">
+        {group.name && (
+          <p className="m-0 font-jakarta text-xs font-bold uppercase leading-normal tracking-[0.96px] text-[#2D5FAA]">
+            {group.name}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {group.fields.map((field) => (
+            <PreviewField key={field.name} label={field.label} value={field.value} />
+          ))}
+        </div>
+      </div>
+    ))}
+  </article>
+);
 
 export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   files,
@@ -71,7 +100,11 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   const issues = checkDraft(draft);
   const changed = (Object.keys(original) as FileTab[]).some((key) => draft[key] !== original[key]);
   const shown = issues.length === 0 ? draft : valid;
-  const previewDocument = useMemo(() => inlinePreviewDocument(shown, files.documentType), [shown, files.documentType]);
+  const source = useMemo(
+    () => ({ documentType: files.documentType, template: files.template, fields: files.fields }),
+    [files]
+  );
+  const preview = useMemo(() => generatedPreview(shown, source), [shown, source]);
 
   useEffect(() => {
     // Mount used to report the generated files and replace a draft the page already stored.
@@ -175,7 +208,14 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             Your template files are fixed.
           </div>
         )}
-        {view === "template" && <InlineTemplatePreview document={previewDocument} />}
+        {view === "template" &&
+          (preview ? (
+            <GeneratedTemplateView preview={preview} />
+          ) : (
+            <p className="m-0 font-jakarta text-sm text-[#636569]">
+              The preview appears when the four files are valid.
+            </p>
+          ))}
         {view === "upload" &&
           (uploadUrl ? (
             uploadIsImage ? (

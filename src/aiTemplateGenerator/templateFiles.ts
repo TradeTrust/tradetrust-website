@@ -36,7 +36,7 @@ const VOID_TAGS = new Set([
 export const FILE_NOTES: Record<FileTab, string> = {
   tpl: "The HTML template, in the INLINE_HTML_TEMPLATE format: data-field fills an element from the credentialSubject, one element per field. Keys are flat, with no dots and no lists. A renamed data-field name is copied to the credentialSubject and the @context.",
   css: "The stylesheet for the HTML template. All styling goes here: the template itself has no style or link tags. Class names match the template.",
-  cs: 'The credentialSubject is an object. Each property name is a data-field from the HTML template, and each value is { "key", "value" }. key is the label printed on the document and value is the text copied from it. A signature value is the same data:image base64 URL used on its img. Change a value and the preview above changes. The download keeps these values.',
+  cs: 'The credentialSubject is an object. Each property name is a data-field from the HTML template, and each value is { "key", "value" }. key is the label printed on the document and value is the text copied from it. A signature value is the same data:image base64 URL used on its img. Change a value and the preview above changes. The download keeps the fields and clears the values.',
   ctx: "The @context. Every field name in the HTML template must be defined here. Rename a term here and the HTML template follows.",
 };
 
@@ -852,7 +852,7 @@ export function downloadZip(documentType: string, draft: DraftFiles): void {
   const blob = zipStore([
     { name: `${slug}.template.html`, data: encoder.encode(draft.tpl) },
     { name: `${slug}.template.css`, data: encoder.encode(draft.css) },
-    { name: "credentialSubject.json", data: encoder.encode(draft.cs) },
+    { name: "credentialSubject.json", data: encoder.encode(clearedSubject(draft.cs)) },
     { name: "context.json", data: encoder.encode(draft.ctx) },
   ]);
   const url = URL.createObjectURL(blob);

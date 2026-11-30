@@ -13,7 +13,7 @@ interface DownloadStepProps {
 const FILES = [
   { badge: "HTML", color: "#E4572E", name: "template.html", label: "HTML template" },
   { badge: "CSS", color: "#2D5FAA", name: "template.css", label: "stylesheet" },
-  { badge: "JSON", color: "#00702B", name: "credentialSubject.json", label: "fields and values" },
+  { badge: "JSON", color: "#00702B", name: "credentialSubject.json", label: "fields, no values" },
   { badge: "JSON", color: "#7B1FA2", name: "context.json", label: "@context" },
 ];
 
