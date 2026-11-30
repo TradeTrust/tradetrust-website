@@ -343,23 +343,23 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
           })}
         </div>
         <div
-          className={`relative overflow-hidden rounded-b-xl rounded-tr-xl border-2 bg-[#1E242A] ${
+          className={`overflow-hidden rounded-b-xl rounded-tr-xl border-2 bg-[#1E242A] ${
             counts[tab] ? "border-[#E5675A]" : "border-[#1E242A]"
           }`}
         >
-          {formatNote && (
-            <p className="absolute left-3 top-2 z-10 m-0 max-w-[calc(100%-7rem)] text-xs leading-5 text-[#E5675A]">
-              {formatNote}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={prettify}
-            aria-label={`Prettify ${TABS.find((item) => item.id === tab)?.name}`}
-            className="absolute right-3 top-2 z-10 inline-flex min-h-9 items-center rounded-lg border border-[#8AA0B4] bg-[#1E242A] px-2.5 text-xs font-bold text-[#DFE7EE]"
-          >
-            Prettify
-          </button>
+          <div className="flex items-center justify-end gap-3 px-3 py-2">
+            {formatNote && (
+              <p className="m-0 mr-auto min-w-0 text-xs leading-5 text-[#E5675A]">{formatNote}</p>
+            )}
+            <button
+              type="button"
+              onClick={prettify}
+              aria-label={`Prettify ${TABS.find((item) => item.id === tab)?.name}`}
+              className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[#8AA0B4] bg-[#1E242A] px-2.5 text-xs font-bold text-[#DFE7EE]"
+            >
+              Prettify
+            </button>
+          </div>
           <textarea
             value={draft[tab]}
             onFocus={(event) => {
