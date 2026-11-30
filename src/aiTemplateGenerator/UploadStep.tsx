@@ -235,7 +235,7 @@ export const UploadStep: FunctionComponent<UploadStepProps> = ({
             isDragActive ? "bg-[#F7F8FC]" : ""
           }`}
         >
-          <input {...getInputProps({ "data-testid": "template-file-input" })} />
+          <input {...getInputProps()} data-testid="template-file-input" />
           <img className="mb-7 h-auto w-14" src="/static/images/uploadicon/upload-icon-dark.png" alt="" />
           <span className="text-lg font-bold">Drag and drop your file here</span>
           <span className="mt-3.5 text-base">or</span>

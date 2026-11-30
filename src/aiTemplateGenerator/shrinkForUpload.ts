@@ -31,11 +31,6 @@ type PdfjsModule = {
   };
 };
 
-declare module "!!file-loader!pdfjs-dist/legacy/build/pdf.worker.min.js" {
-  const src: string;
-  export default src;
-}
-
 function fileFromBytes(bytes: Uint8Array, name: string, type: string): File {
   const copy = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(copy).set(bytes);

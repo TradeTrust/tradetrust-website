@@ -643,7 +643,7 @@ export function previewDocument(draft: DraftFiles): string | null {
   const root = wrapped.getElementById("tt-root");
   if (!root) return null;
   root.querySelectorAll("script,iframe,object,embed,link,style").forEach((node) => node.remove());
-  const fields = [...root.querySelectorAll("[data-field]")];
+  const fields = Array.from(root.querySelectorAll("[data-field]"));
   fields.forEach((element) => {
     const name = element.getAttribute("data-field") || "";
     const entry = subject.subject?.[name];
@@ -721,7 +721,8 @@ function zipStore(files: Array<{ name: string; data: Uint8Array }>): Blob {
   end.setUint16(10, files.length, true);
   end.setUint32(12, centralSize, true);
   end.setUint32(16, offset, true);
-  return new Blob([...locals, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  const parts = [...locals, ...central, new Uint8Array(end.buffer)].map((part) => part.slice());
+  return new Blob(parts, { type: "application/zip" });
 }
 
 export function downloadZip(documentType: string, draft: DraftFiles): void {
