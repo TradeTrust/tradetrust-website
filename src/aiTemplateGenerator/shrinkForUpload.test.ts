@@ -69,10 +69,10 @@ describe("shrinkForUpload", () => {
     const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x08, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01]);
     const getContext = HTMLCanvasElement.prototype.getContext;
     const toBlob = HTMLCanvasElement.prototype.toBlob;
-    HTMLCanvasElement.prototype.getContext = jest.fn(() => ({})) as typeof getContext;
+    HTMLCanvasElement.prototype.getContext = jest.fn(() => ({})) as unknown as typeof getContext;
     HTMLCanvasElement.prototype.toBlob = jest.fn((callback: BlobCallback) => {
       callback(new Blob([jpeg], { type: "image/jpeg" }));
-    }) as typeof toBlob;
+    }) as unknown as typeof toBlob;
     try {
       const file = await shrinkForUpload(oversized("three.pdf"));
       expect(file.type).toBe("application/pdf");
