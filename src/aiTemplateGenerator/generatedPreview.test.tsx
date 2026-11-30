@@ -260,23 +260,32 @@ describe("generated preview", () => {
         importerName: { key: "Name", value: "" },
       },
     });
-    const createObjectURL = jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
-    const revokeObjectURL = jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    let blob: Blob | undefined;
+    URL.createObjectURL = jest.fn((value: Blob) => {
+      blob = value;
+      return "blob:preview";
+    });
+    URL.revokeObjectURL = jest.fn();
     const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    downloadZip(files.documentType, draft);
-    const blob = createObjectURL.mock.calls[0][0] as Blob;
-    const text = await blob.text();
-    expect(text).toContain("credentialSubject.json");
-    expect(text).toContain("context.json");
-    expect(text).not.toContain("context.jsonld");
-    expect(text).toContain('"exporterName"');
-    expect(text).toContain('"key": "Name"');
-    expect(text).toContain('"value": ""');
-    expect(text).not.toContain("Treasury Wine Estates");
-    expect(text).not.toContain("East Meets West Fine Wines");
-    click.mockRestore();
-    createObjectURL.mockRestore();
-    revokeObjectURL.mockRestore();
+    try {
+      downloadZip(files.documentType, draft);
+      if (!blob) throw new Error("download did not create a blob");
+      const text = await blob.text();
+      expect(text).toContain("credentialSubject.json");
+      expect(text).toContain("context.json");
+      expect(text).not.toContain("context.jsonld");
+      expect(text).toContain('"exporterName"');
+      expect(text).toContain('"key": "Name"');
+      expect(text).toContain('"value": ""');
+      expect(text).not.toContain("Treasury Wine Estates");
+      expect(text).not.toContain("East Meets West Fine Wines");
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
   });
 });
 
