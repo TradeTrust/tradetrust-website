@@ -1,10 +1,40 @@
 const GOOGLE = "https://accounts.google.com";
+const GOOGLE_HOST = "accounts.google.com";
+
+function hasGoogleSource(sourceList) {
+  return sourceList.some((source) => {
+    if (source === GOOGLE) return true;
+    try {
+      const parsed = new URL(source);
+      return parsed.protocol === "https:" && parsed.hostname === GOOGLE_HOST;
+    } catch {
+      return false;
+    }
+  });
+}
 
 function allowGoogleSignIn(policy) {
-  if (!policy || policy.includes(GOOGLE)) return policy;
-  return policy
-    .replace("script-src ", `script-src ${GOOGLE} `)
-    .replace("style-src ", `style-src ${GOOGLE} `);
+  if (!policy) return policy;
+
+  const directives = policy
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const [name, ...sources] = part.split(/\s+/);
+      return { name, sources };
+    });
+
+  let changed = false;
+  const nextDirectives = directives.map((directive) => {
+    if (directive.name !== "script-src" && directive.name !== "style-src") return directive;
+    if (hasGoogleSource(directive.sources)) return directive;
+    changed = true;
+    return { ...directive, sources: [GOOGLE, ...directive.sources] };
+  });
+
+  if (!changed) return policy;
+  return nextDirectives.map(({ name, sources }) => [name, ...sources].join(" ")).join("; ");
 }
 
 // The published header rules still omit accounts.google.com, so the browser
