@@ -1,6 +1,7 @@
 import { AI_TOKEN_RENEW_WITHIN_MS } from "./types";
 import {
   decodeIdToken,
+  getSnapshot,
   needsRenewal,
   resetGoogleSessionForTests,
   setIdToken,
@@ -65,7 +66,6 @@ describe("googleSession", () => {
     setIdToken(jwt({ exp: Math.floor(Date.now() / 1000) + 3600, email: "lead@example.com" }));
     signOutSession();
     expect(needsRenewal()).toBe(true);
-    const { getSnapshot } = require("./googleSession");
     expect(getSnapshot().idToken).toBeNull();
     expect(getSnapshot().autoSignInDisabled).toBe(true);
   });

@@ -383,14 +383,18 @@ function writeTerms(text: string, terms: Record<string, ContextTerm>): string {
 }
 
 function renameTerm(terms: Record<string, ContextTerm>, from: string, to: string): Record<string, ContextTerm> | null {
-  if (!Object.prototype.hasOwnProperty.call(terms, from) || Object.prototype.hasOwnProperty.call(terms, to)) return null;
+  if (!Object.prototype.hasOwnProperty.call(terms, from) || Object.prototype.hasOwnProperty.call(terms, to))
+    return null;
   const next: Record<string, ContextTerm> = {};
   Object.entries(terms).forEach(([name, term]) => {
     if (name !== from) {
       next[name] = term;
       return;
     }
-    const id = typeof term["@id"] === "string" && term["@id"].endsWith(`:${from}`) ? `${term["@id"].slice(0, -from.length)}${to}` : term["@id"];
+    const id =
+      typeof term["@id"] === "string" && term["@id"].endsWith(`:${from}`)
+        ? `${term["@id"].slice(0, -from.length)}${to}`
+        : term["@id"];
     next[to] = { ...term, "@id": id };
   });
   return next;
@@ -413,11 +417,7 @@ function addField(files: DraftFiles, name: string): DraftFiles {
   const terms = readTerms(files.ctx);
   const next = { ...files };
   if (parsed.subject && parsed.issues.length === 0 && !parsed.subject[name]) {
-    next.cs = JSON.stringify(
-      { credentialSubject: { ...parsed.subject, [name]: { key: name, value: "" } } },
-      null,
-      2
-    );
+    next.cs = JSON.stringify({ credentialSubject: { ...parsed.subject, [name]: { key: name, value: "" } } }, null, 2);
   }
   if (terms && !terms[name]) {
     terms[name] = { "@id": `doc:${name}`, "@type": "xsd:string" };

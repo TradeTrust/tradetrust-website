@@ -37,7 +37,9 @@ const InlineTemplatePreview: FunctionComponent<{ document: Record<string, unknow
     renderInlineHtmlTemplate(document, node);
   }, [document]);
   if (!document) {
-    return <p className="m-0 font-jakarta text-sm text-[#636569]">The preview appears when the four files are valid.</p>;
+    return (
+      <p className="m-0 font-jakarta text-sm text-[#636569]">The preview appears when the four files are valid.</p>
+    );
   }
   return (
     <div
@@ -69,10 +71,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   const issues = checkDraft(draft);
   const changed = (Object.keys(original) as FileTab[]).some((key) => draft[key] !== original[key]);
   const shown = issues.length === 0 ? draft : valid;
-  const previewDocument = useMemo(
-    () => inlinePreviewDocument(shown, files.documentType),
-    [shown, files.documentType],
-  );
+  const previewDocument = useMemo(() => inlinePreviewDocument(shown, files.documentType), [shown, files.documentType]);
 
   useEffect(() => {
     // Mount used to report the generated files and replace a draft the page already stored.
@@ -209,8 +208,8 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             <h3 className="m-0 text-xl font-bold text-[#454B50]">Your template files</h3>
             <p className="mb-0 mt-1 max-w-[680px] text-sm leading-6 text-[#5F6970]">
               Every tab is editable: add elements, change labels and styles, rename fields or change the values. Rename
-              a field name in the HTML template, credentialSubject or @context and the other two update to match. The preview updates as soon
-              as all four files are valid and match each other.
+              a field name in the HTML template, credentialSubject or @context and the other two update to match. The
+              preview updates as soon as all four files are valid and match each other.
             </p>
           </div>
           <div className="relative flex items-center gap-2">
@@ -327,7 +326,8 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
               event.currentTarget.dataset.saved = event.currentTarget.value;
             }}
             onBlur={(event) => {
-              if (event.currentTarget.dataset.saved !== event.currentTarget.value) trackTemplateEvent("edit", { step: 3 });
+              if (event.currentTarget.dataset.saved !== event.currentTarget.value)
+                trackTemplateEvent("edit", { step: 3 });
             }}
             onChange={(event) => edit(event.target.value)}
             spellCheck={false}

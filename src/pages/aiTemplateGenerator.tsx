@@ -106,11 +106,7 @@ const Stepper: FunctionComponent<{ step: number; action?: React.ReactNode; notic
           const active = index === step - 1;
           const done = index < step;
           return (
-            <div
-              key={title}
-              className="relative h-1 flex-1"
-              style={{ background: done ? "#2D5FAA" : "#B4BCC2" }}
-            >
+            <div key={title} className="relative h-1 flex-1" style={{ background: done ? "#2D5FAA" : "#B4BCC2" }}>
               {active && (
                 <div className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#2D5FAA] font-jakarta text-xs font-bold text-white">
                   {step}
@@ -121,10 +117,7 @@ const Stepper: FunctionComponent<{ step: number; action?: React.ReactNode; notic
         })}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-4">
-        <h2
-          className="m-0 font-ubuntu text-[26px] font-normal leading-[30px] text-[#424448]"
-          data-testid="step-title"
-        >
+        <h2 className="m-0 font-ubuntu text-[26px] font-normal leading-[30px] text-[#424448]" data-testid="step-title">
           {STEP_TITLES[step - 1]}
         </h2>
         {action}

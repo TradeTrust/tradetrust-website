@@ -7,10 +7,10 @@ function fileWithBytes(name: string, bytes: number[], type: string): File {
 
 describe("inspectFile", () => {
   it("accepts a PDF, PNG and JPG within 10 MB", async () => {
-    await expect(inspectFile(fileWithBytes("cert.pdf", [0x25, 0x50, 0x44, 0x46], "application/pdf"))).resolves.toBeNull();
     await expect(
-      inspectFile(fileWithBytes("scan.png", [0x89, 0x50, 0x4e, 0x47], "image/png"))
+      inspectFile(fileWithBytes("cert.pdf", [0x25, 0x50, 0x44, 0x46], "application/pdf"))
     ).resolves.toBeNull();
+    await expect(inspectFile(fileWithBytes("scan.png", [0x89, 0x50, 0x4e, 0x47], "image/png"))).resolves.toBeNull();
     await expect(inspectFile(fileWithBytes("scan.jpg", [0xff, 0xd8, 0xff], "image/jpeg"))).resolves.toBeNull();
   });
 

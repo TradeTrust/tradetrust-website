@@ -27,7 +27,12 @@ const files: TemplateFiles = {
     exporterName: { key: "Name", value: "Treasury Wine Estates" },
     importerName: { key: "Name", value: "East Meets West Fine Wines" },
   },
-  context: { "@context": { exporterName: "https://example.test/exporterName", importerName: "https://example.test/importerName" } },
+  context: {
+    "@context": {
+      exporterName: "https://example.test/exporterName",
+      importerName: "https://example.test/importerName",
+    },
+  },
   fields: [
     { id: "exporterName", label: "Name", name: "exporterName", group: "Exporter", type: "string" },
     { id: "importerName", label: "Name", name: "importerName", group: "Importer", type: "string" },
@@ -83,7 +88,9 @@ describe("checkDraft markup validation", () => {
 
 describe("template file formatting", () => {
   it("breaks a minified template and stylesheet onto indented lines", () => {
-    const html = formatMarkup('<div class="page"><h1>Certificate of Origin</h1><span data-field="exporterName"></span></div>');
+    const html = formatMarkup(
+      '<div class="page"><h1>Certificate of Origin</h1><span data-field="exporterName"></span></div>'
+    );
     expect(html.split("\n")).toEqual([
       '<div class="page">',
       "  <h1>",
@@ -95,9 +102,17 @@ describe("template file formatting", () => {
     ]);
     const css = formatStylesheet(".page{color:#424448;font-size:12px}@media (max-width:640px){.page{padding:8px}}");
     expect(css).toBe(
-      [".page {", "  color: #424448;", "  font-size: 12px;", "}", "@media (max-width:640px) {", "  .page {", "    padding: 8px;", "  }", "}"].join(
-        "\n"
-      )
+      [
+        ".page {",
+        "  color: #424448;",
+        "  font-size: 12px;",
+        "}",
+        "@media (max-width:640px) {",
+        "  .page {",
+        "    padding: 8px;",
+        "  }",
+        "}",
+      ].join("\n")
     );
     expect(prettifyFile("cs", '{"credentialSubject":{"name":{"key":"Name","value":"Ada"}}}')).toBe(
       '{\n  "credentialSubject": {\n    "name": {\n      "key": "Name",\n      "value": "Ada"\n    }\n  }\n}'

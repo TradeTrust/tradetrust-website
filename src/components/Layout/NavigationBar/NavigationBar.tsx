@@ -111,7 +111,10 @@ function signedInEmailItem(email: string | null): NavigationItem {
     label: email || "Signed in",
     path: "/ai-template-generator",
     customLink: (
-      <span data-testid="signed-in-email" className="inline-flex items-center gap-2 font-jakarta text-sm font-medium text-[#636569]">
+      <span
+        data-testid="signed-in-email"
+        className="inline-flex items-center gap-2 font-jakarta text-sm font-medium text-[#636569]"
+      >
         <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E3EBF6] font-jakarta text-xs font-bold text-[#2D5FAA]">
           {(email || "S").trim().charAt(0).toUpperCase()}
         </span>
