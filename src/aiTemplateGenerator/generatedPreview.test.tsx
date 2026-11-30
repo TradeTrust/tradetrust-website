@@ -70,7 +70,7 @@ describe("checkDraft markup validation", () => {
     expect(markupErrors('<img src="x" /onerror="alert(1)">').length).toBeGreaterThan(0);
   });
 
-  it("rejects javascript urls after trim and lowercase, including encoded schemes", () => {
+  it("rejects javascript, vbscript and non-image data urls, including encoded schemes", () => {
     [
       '<a href="javascript:alert(1)">x</a>',
       '<a href="  JaVaScRiPt:alert(1)">x</a>',
@@ -80,6 +80,9 @@ describe("checkDraft markup validation", () => {
       '<svg><a xlink:href="javascript:alert(1)">x</a></svg>',
       '<div action="javascript:alert(1)"></div>',
       '<button formaction="&#106;avascript:alert(1)">go</button>',
+      '<a href="vbscript:msgbox(1)">x</a>',
+      '<a href="data:text/html,hello">x</a>',
+      '<img src="data:text/html,<script>alert(1)</script>">',
     ].forEach((html) => {
       expect(markupErrors(html).length).toBeGreaterThan(0);
     });

@@ -245,8 +245,8 @@ describe("AI Template Generator page", () => {
     await waitFor(() => expect(google.prompt).toHaveBeenCalledTimes(1));
 
     setIdToken(jwt(3600));
-    await waitFor(() => expect(screen.getByTestId("sign-out")).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId("sign-out"));
+    await waitFor(() => expect(screen.getAllByTestId("sign-out").length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByTestId("sign-out")[0]);
 
     await waitFor(() => expect(screen.getByTestId("sign-in-notice")).toBeInTheDocument());
     expect(google.disableAutoSelect).toHaveBeenCalled();

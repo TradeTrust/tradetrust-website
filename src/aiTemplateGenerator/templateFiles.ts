@@ -155,16 +155,18 @@ function dataFields(text: string): Array<{ name: string; index: number }> {
   return found;
 }
 
-function isJavascriptUrl(value: string): boolean {
+/** javascript: and vbscript: are never links. data: is blocked except data:image/, which signatures use. */
+function isUnsafeUrl(value: string): boolean {
   const normalized = value.trim().toLowerCase();
-  return normalized.startsWith("javascript:") || normalized.startsWith("data:") || normalized.startsWith("vbscript:");
+  if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")) return true;
+  return normalized.startsWith("data:") && !normalized.startsWith("data:image/");
 }
 
 function rejectsAttribute(attr: Attr): boolean {
   const name = attr.name.toLowerCase();
   const local = attr.localName.toLowerCase();
   if (name.startsWith("on") || local.startsWith("on")) return true;
-  if (!isJavascriptUrl(attr.value)) return false;
+  if (!isUnsafeUrl(attr.value)) return false;
   if (name === "xlink:href" || (local === "href" && attr.namespaceURI === XLINK_NAMESPACE)) return true;
   return URL_ATTRIBUTES.has(name) || URL_ATTRIBUTES.has(local);
 }
