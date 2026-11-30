@@ -64,13 +64,28 @@ describe("shrinkForUpload", () => {
     expect(mockPdf.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not reject a PDF that is within the page limit", async () => {
+  it("returns a PDF within the upload cap when the page count is within the limit", async () => {
     mockPdf.numPages = MAX_PDF_PAGES;
-    const error = await shrinkForUpload(oversized("three.pdf")).then(
-      () => null,
-      (caught: unknown) => caught
-    );
-    expect(error).not.toBeInstanceOf(PdfPageLimitError);
-    expect(mockPdf.pagesRead[0]).toBe(1);
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x08, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01]);
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.getContext = jest.fn(() => ({})) as typeof getContext;
+    HTMLCanvasElement.prototype.toBlob = jest.fn((callback: BlobCallback) => {
+      callback(new Blob([jpeg], { type: "image/jpeg" }));
+    }) as typeof toBlob;
+    try {
+      const file = await shrinkForUpload(oversized("three.pdf"));
+      expect(file.type).toBe("application/pdf");
+      expect(file.name).toBe("three.pdf");
+      expect(file.size).toBeGreaterThan(0);
+      expect(file.size).toBeLessThanOrEqual(UPLOAD_CAP_BYTES);
+      expect(new TextDecoder().decode(new Uint8Array(await file.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+      expect(mockPdf.pagesRead.slice(0, MAX_PDF_PAGES)).toEqual(
+        Array.from({ length: MAX_PDF_PAGES }, (_, index) => index + 1)
+      );
+    } finally {
+      HTMLCanvasElement.prototype.getContext = getContext;
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+    }
   });
 });
