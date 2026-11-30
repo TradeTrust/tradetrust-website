@@ -35,6 +35,14 @@ jest.mock("pdfjs-dist/legacy/build/pdf", () => ({
   }),
 }));
 
+function withArrayBuffer(blob: Blob, bytes: Uint8Array): Blob {
+  if (typeof blob.arrayBuffer === "function") return blob;
+  const copy = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(copy).set(bytes);
+  Object.defineProperty(blob, "arrayBuffer", { value: async () => copy });
+  return blob;
+}
+
 function oversized(name: string): File {
   const bytes = new Uint8Array(UPLOAD_CAP_BYTES + 1);
   const file = new File([bytes], name, { type: "application/pdf" });
@@ -42,6 +50,17 @@ function oversized(name: string): File {
     Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer });
   }
   return file;
+}
+
+async function fileBytes(file: Blob): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+  const reader = new FileReader();
+  const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(file);
+  });
+  return new Uint8Array(buffer);
 }
 
 describe("shrinkForUpload", () => {
@@ -71,15 +90,16 @@ describe("shrinkForUpload", () => {
     const toBlob = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.getContext = jest.fn(() => ({})) as unknown as typeof getContext;
     HTMLCanvasElement.prototype.toBlob = jest.fn((callback: BlobCallback) => {
-      callback(new Blob([jpeg], { type: "image/jpeg" }));
+      callback(withArrayBuffer(new Blob([jpeg], { type: "image/jpeg" }), jpeg));
     }) as unknown as typeof toBlob;
     try {
       const file = await shrinkForUpload(oversized("three.pdf"));
+      const saved = await fileBytes(file);
       expect(file.type).toBe("application/pdf");
       expect(file.name).toBe("three.pdf");
       expect(file.size).toBeGreaterThan(0);
       expect(file.size).toBeLessThanOrEqual(UPLOAD_CAP_BYTES);
-      expect(new TextDecoder().decode(new Uint8Array(await file.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+      expect(new TextDecoder().decode(saved.slice(0, 5))).toBe("%PDF-");
       expect(mockPdf.pagesRead.slice(0, MAX_PDF_PAGES)).toEqual(
         Array.from({ length: MAX_PDF_PAGES }, (_, index) => index + 1)
       );
