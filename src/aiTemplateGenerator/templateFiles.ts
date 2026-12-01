@@ -63,7 +63,16 @@ export function formatMarkup(source: string): string {
 
 const SAFE_CSS_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/]+={0,2}$/i;
 
-/** The argument of a url() that starts at `start`, and the index just after that url(). */
+/** `{`, `}`, or the end of the text. `;` stays allowed so a data:image mime type is kept. */
+function declarationBoundary(text: string, from: number): number {
+  const next = text.slice(from).search(/[{}]/);
+  return next < 0 ? text.length : from + next;
+}
+
+/**
+ * The argument of a url() at `start`, and the index just after that url().
+ * The end stays inside this declaration. A missing ")" does not run into a later url().
+ */
 function cssUrlAt(text: string, start: number): { end: number; value: string } | null {
   const open = text.indexOf("(", start);
   if (open < 0) return null;
@@ -72,10 +81,36 @@ function cssUrlAt(text: string, start: number): { end: number; value: string } |
   const quote = text[cursor] === '"' || text[cursor] === "'" ? text[cursor] : "";
   if (quote) cursor += 1;
   const valueStart = cursor;
+  const limit = declarationBoundary(text, valueStart);
   const valueEnd = quote ? text.indexOf(quote, valueStart) : text.indexOf(")", valueStart);
-  if (valueEnd < 0) return null;
-  const close = quote ? text.indexOf(")", valueEnd + 1) : valueEnd;
-  return { end: close < 0 ? text.length : close + 1, value: text.slice(valueStart, valueEnd).trim() };
+  if (valueEnd < 0 || valueEnd > limit) return { end: limit, value: text.slice(valueStart, limit).trim() };
+  const value = text.slice(valueStart, valueEnd).trim();
+  if (!quote) return { end: valueEnd + 1, value };
+  let close = valueEnd + 1;
+  while (close < limit && /\s/.test(text[close])) close += 1;
+  if (text[close] !== ")") return { end: close, value };
+  return { end: close + 1, value };
+}
+
+/**
+ * Index just after a CSS string at `index`.
+ * A finished string is kept whole. An unclosed one stops at the declaration or the line.
+ */
+function skipCssString(text: string, index: number): number {
+  const quote = text[index];
+  const lineEnd = text.indexOf("\n", index + 1);
+  const limit = lineEnd < 0 ? text.length : lineEnd;
+  let cursor = index + 1;
+  while (cursor < limit) {
+    if (text[cursor] === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (text[cursor] === quote) return cursor + 1;
+    cursor += 1;
+  }
+  const boundary = text.slice(index + 1, limit).search(/[;{}]/);
+  return boundary < 0 ? limit : index + 1 + boundary;
 }
 
 /** Breaks a minified stylesheet into one declaration per line. */
@@ -270,21 +305,35 @@ function checkCss(text: string): FileIssue[] {
       message: "@import is not allowed. Put the rules in this file.",
     });
   }
-  const urls = /url\s*\(/gi;
-  let url: RegExpExecArray | null;
-  while ((url = urls.exec(text))) {
-    const parsed = cssUrlAt(text, url.index);
+  let index = 0;
+  while (index < text.length) {
+    if (text.startsWith("/*", index)) {
+      const end = text.indexOf("*/", index + 2);
+      index = end < 0 ? text.length : end + 2;
+      continue;
+    }
+    if (text[index] === '"' || text[index] === "'") {
+      index = skipCssString(text, index);
+      continue;
+    }
+    const url = /^url\s*\(/i.exec(text.slice(index));
+    if (!url) {
+      index += 1;
+      continue;
+    }
+    const parsed = cssUrlAt(text, index);
     const image = parsed?.value.replace(/\s+/g, "") ?? "";
-    if (SAFE_CSS_IMAGE.test(image)) {
-      if (parsed) urls.lastIndex = parsed.end;
+    if (parsed && SAFE_CSS_IMAGE.test(image)) {
+      index = Math.max(index + url[0].length, parsed.end);
       continue;
     }
     issues.push({
       tab: "css",
-      line: lineOf(text, url.index),
+      line: lineOf(text, index),
       message:
         'Only a pasted data:image is allowed in url(). An address such as https:// is not. Use background-image: url("data:image/png;base64,...").',
     });
+    index += url[0].length;
   }
   const markup = text.search(/</);
   if (markup >= 0) {
@@ -519,6 +568,24 @@ function rememberPendingFields(draft: DraftFiles, origins: string[]): DraftFiles
   return draft;
 }
 
+/** A cleared slot follows its credential-subject key when that key is renamed. A value edit leaves the origin. */
+function originsAfterSubjectRename(
+  previous: DraftFiles,
+  renamed: DraftFiles,
+  before: string[],
+  after: string[],
+  carried: string[]
+): string[] {
+  const swap = singleSwap(before, after);
+  if (!swap || swap === "invalid") return carried;
+  const [from, to] = swap;
+  const had = subjectFrom(previous.cs).subject;
+  const has = subjectFrom(renamed.cs).subject;
+  if (!had || !has || !Object.hasOwn(had, from) || Object.hasOwn(had, to)) return carried;
+  if (!Object.hasOwn(has, to) || Object.hasOwn(has, from)) return carried;
+  return carried.map((origin) => (origin === from ? to : origin));
+}
+
 function subjectHasKey(text: string, name: string): boolean {
   const subject = subjectFrom(text).subject;
   return Boolean(subject && Object.prototype.hasOwnProperty.call(subject, name));
@@ -688,11 +755,13 @@ export function syncRename(previous: DraftFiles, next: DraftFiles, edited: FileT
   const before = namesIn(kind, previous[kind]);
   const after = namesIn(kind, next[kind]);
   const carried = pendingOrigins(previous);
-  // A subject or context edit does not add a template slot. Keep each slot's
-  // pending origin, including when the JSON cannot be parsed. A later template
-  // edit still moves that field, and a new blank slot stays without an origin.
+  // A subject or context edit does not add a template slot. Unparsable JSON and a
+  // value edit keep each pending origin. A rename that moves the credential-subject
+  // key moves that slot's origin with it, so a later template edit targets the
+  // renamed entry. A new blank slot stays without an origin.
   if (!before || !after) return rememberPendingFields(next, carried);
-  return rememberPendingFields(applyNameChange(next, before, after, edited), carried);
+  const renamed = applyNameChange(next, before, after, edited);
+  return rememberPendingFields(renamed, originsAfterSubjectRename(previous, renamed, before, after, carried));
 }
 
 function renameSubjectKey(text: string, from: string, to: string): string {
@@ -708,7 +777,7 @@ function renameSubjectKey(text: string, from: string, to: string): string {
 
 /**
  * Points an `<img data-field>` at `data-field-src` so `renderInlineHtmlTemplate` sets its `src`.
- * The downloaded template is left unchanged.
+ * Text bindings stay on `data-field`. The editor draft is left unchanged; preview and download both use this.
  */
 function htmlForInlinePreview(html: string): string {
   const wrapped = new DOMParser().parseFromString(`<div id="tt-root">${html}</div>`, "text/html");
@@ -821,7 +890,7 @@ export function downloadZip(documentType: string, draft: DraftFiles): void {
   const slug = /^[a-z0-9-]{1,40}$/.test(documentType) ? documentType : "document";
   const encoder = new TextEncoder();
   const blob = zipStore([
-    { name: `${slug}.template.html`, data: encoder.encode(draft.tpl) },
+    { name: `${slug}.template.html`, data: encoder.encode(htmlForInlinePreview(draft.tpl)) },
     { name: `${slug}.template.css`, data: encoder.encode(draft.css) },
     { name: "credentialSubject.json", data: encoder.encode(clearedSubject(draft.cs)) },
     { name: "context.json", data: encoder.encode(draft.ctx) },

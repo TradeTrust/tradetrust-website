@@ -63,6 +63,28 @@ describe("checkDraft markup validation", () => {
     expect(remote.some((issue) => issue.tab === "css" && issue.message.includes("data:image"))).toBe(true);
   });
 
+  it("ignores url() in comments and strings without skipping a later active url", () => {
+    const image = "data:image/png;base64,iVBORw0KGgo=";
+    const css = [
+      "/* url(https://example.com/comment.png) */",
+      '.label { content: "a; url(https://example.com/string.png)"; }',
+      `.page { background-image: url("${image}"); }`,
+      `.quote { background-image: url('${image}'); }`,
+      `.plain { background-image: url(${image}); }`,
+      '.wrapped { background-image: url("data:image/png;base64,iVBOR',
+      'w0KGgo="); }',
+      `.skip { background: url("${image}" url(https://example.com/skip.png)); }`,
+      `.bound { background: url("${image}"; background: url(https://example.com/bound.png)); }`,
+      '.open { background: url("data:image/png;base64,aaaa" }',
+      ".later { background: url(https://example.com/later.png); }",
+    ].join("\n");
+    const issues = checkDraft({
+      ...draft("<p></p>"),
+      css,
+    }).filter((issue) => issue.tab === "css" && issue.message.includes("data:image"));
+    expect(issues.map((issue) => issue.line)).toEqual([8, 9, 11]);
+  });
+
   it("accepts body content, including the text javascript:", () => {
     expect(markupErrors("<h1>Certificate</h1><p>See javascript: only as text.</p>")).toEqual([]);
     expect(markupErrors('<a href="https://example.com/javascript:guide">Guide</a>')).toEqual([]);
@@ -141,6 +163,9 @@ describe("template file formatting", () => {
       '{\n  "credentialSubject": {\n    "name": {\n      "key": "Name",\n      "value": "Ada"\n    }\n  }\n}'
     );
     expect(prettifyFile("ctx", "{")).toBe("{");
+    expect(formatStylesheet('.page{background-image:url("data:image/png;base64,abc");color:red}')).toBe(
+      [".page {", '  background-image: url("data:image/png;base64,abc");', "  color: red;", "}"].join("\n")
+    );
   });
 });
 
@@ -354,6 +379,48 @@ describe("generated preview", () => {
       expect(text).toContain('"value": ""');
       expect(text).not.toContain("Treasury Wine Estates");
       expect(text).not.toContain("East Meets West Fine Wines");
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  });
+
+  it("writes image bindings as data-field-src and leaves text bindings unchanged", async () => {
+    const signature = "data:image/png;base64,iVBORw0KGgo=";
+    const draft = {
+      ...draftFromFiles(files),
+      tpl: [
+        '<span data-field="exporterName"></span>',
+        `<img alt="Signature" data-field="exporterName" src="${signature}">`,
+        '<img alt="Seal" data-field-src="importerName">',
+        '<img alt="Logo" src="logo.png">',
+      ].join(""),
+    };
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    let blob: Blob | undefined;
+    URL.createObjectURL = jest.fn((value: Blob) => {
+      blob = value;
+      return "blob:preview";
+    });
+    URL.revokeObjectURL = jest.fn();
+    const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    try {
+      downloadZip(files.documentType, draft);
+      if (!blob) throw new Error("download did not create a blob");
+      const text = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+      });
+      expect(draft.tpl).toContain('<img alt="Signature" data-field="exporterName"');
+      expect(text).toContain('<span data-field="exporterName"></span>');
+      expect(text).toContain(`<img alt="Signature" src="${signature}" data-field-src="exporterName">`);
+      expect(text).not.toContain('data-field="exporterName" src=');
+      expect(text).toContain('<img alt="Seal" data-field-src="importerName">');
+      expect(text).toContain('<img alt="Logo" src="logo.png">');
     } finally {
       click.mockRestore();
       URL.createObjectURL = createObjectURL;
@@ -637,6 +704,63 @@ describe("field sync", () => {
       "@type": "xsd:string",
     });
     expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].importerName["@type"]).toBe("xsd:token");
+  });
+
+  it("follows a credential-subject rename of a cleared field and ignores a value edit", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const subject = JSON.parse(cleared.cs);
+    subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
+    delete subject.credentialSubject.exporterName;
+    const renamedSubject = syncRename(cleared, { ...cleared, cs: JSON.stringify(subject) }, "cs");
+    const retyped = syncRename(
+      renamedSubject,
+      { ...renamedSubject, tpl: renamedSubject.tpl.replace('data-field=""', 'data-field="consigneeName"') },
+      "tpl"
+    );
+    expect(JSON.parse(retyped.cs).credentialSubject.consigneeName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(retyped.cs).credentialSubject.shipperName).toBeUndefined();
+    expect(JSON.parse(retyped.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].consigneeName["@id"]).toBe("doc:consigneeName");
+
+    const valued = JSON.parse(cleared.cs);
+    valued.credentialSubject.importerName = { key: "Buyer", value: "Changed" };
+    const edited = syncRename(cleared, { ...cleared, cs: JSON.stringify(valued) }, "cs");
+    const afterValue = syncRename(
+      edited,
+      { ...edited, tpl: edited.tpl.replace('data-field=""', 'data-field="shipperName"') },
+      "tpl"
+    );
+    expect(JSON.parse(afterValue.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(afterValue.cs).credentialSubject.importerName).toEqual({ key: "Buyer", value: "Changed" });
+  });
+
+  it("follows a context rename that moves the cleared field's credential-subject key", () => {
+    const cleared = syncRename(
+      base,
+      { ...base, tpl: base.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const contextJson = JSON.parse(cleared.ctx);
+    const terms = contextJson["@context"].Document["@context"];
+    terms.shipperName = { ...terms.exporterName, "@id": "doc:shipperName" };
+    delete terms.exporterName;
+    const renamedContext = syncRename(cleared, { ...cleared, ctx: JSON.stringify(contextJson) }, "ctx");
+    const retyped = syncRename(
+      renamedContext,
+      { ...renamedContext, tpl: renamedContext.tpl.replace('data-field=""', 'data-field="consigneeName"') },
+      "tpl"
+    );
+    expect(JSON.parse(retyped.cs).credentialSubject.consigneeName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(retyped.cs).credentialSubject.shipperName).toBeUndefined();
+    expect(JSON.parse(retyped.cs).credentialSubject.exporterName).toBeUndefined();
+    expect(JSON.parse(retyped.ctx)["@context"].Document["@context"].consigneeName).toEqual({
+      "@id": "doc:consigneeName",
+      "@type": "xsd:string",
+    });
   });
 
   it("keeps the field data when an invalid data-field is corrected", () => {
