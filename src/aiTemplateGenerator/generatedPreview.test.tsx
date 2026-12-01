@@ -50,7 +50,7 @@ describe("checkDraft markup validation", () => {
     checkDraft(draft(tpl)).filter((issue) => issue.tab === "tpl" && issue.message.includes("event handlers"));
 
   it("allows a pasted seal or background and rejects an external stylesheet url", () => {
-    const image = 'data:image/png;base64,iVBORw0KGgo=';
+    const image = "data:image/png;base64,iVBORw0KGgo=";
     const withSeal = checkDraft({
       ...draft("<p></p>"),
       css: `.page { background-image: url("${image}"); }`,
