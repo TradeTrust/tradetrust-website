@@ -18,6 +18,12 @@ import { DraftFiles } from "../aiTemplateGenerator/templateFiles";
 import { Step1ErrorCode } from "../aiTemplateGenerator/types";
 import { UploadStep } from "../aiTemplateGenerator/UploadStep";
 
+const DRAFT_PUBLISH_MS = 250;
+
+function sameDraft(left: DraftFiles, right: DraftFiles): boolean {
+  return left.tpl === right.tpl && left.css === right.css && left.cs === right.cs && left.ctx === right.ctx;
+}
+
 const Aside: FunctionComponent<{ waiting?: boolean }> = ({ waiting }) => {
   if (waiting) {
     return (
@@ -148,7 +154,10 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const [downloadedDraft, setDownloadedDraft] = useState<DraftFiles | null>(null);
   const [leave, setLeave] = useState(false);
   const [issueCount, setIssueCount] = useState(0);
+  const [draftDirty, setDraftDirty] = useState(false);
   const reviewDraft = useRef<DraftFiles | null>(null);
+  const downloadedDraftRef = useRef<DraftFiles | null>(null);
+  const publishTimer = useRef<number | null>(null);
   const authResends = useRef(0);
   const quotaRequest = useRef(0);
   const generating = useRef(false);
@@ -157,14 +166,8 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
   const pendingLocation = useRef<Location | null>(null);
   const allowNavigation = useRef(false);
   const [exitTo, setExitTo] = useState<Location | null>(null);
-  const matchesDownload =
-    downloadedDraft !== null &&
-    draft !== null &&
-    draft.tpl === downloadedDraft.tpl &&
-    draft.css === downloadedDraft.css &&
-    draft.cs === downloadedDraft.cs &&
-    draft.ctx === downloadedDraft.ctx;
-  const guardUnsavedWork = step >= 3 && !matchesDownload;
+  downloadedDraftRef.current = downloadedDraft;
+  const guardUnsavedWork = step >= 3 && (downloadedDraft === null || draftDirty);
 
   useEffect(() => {
     if (!session.idToken) authResends.current = 0;
@@ -306,8 +309,13 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     setDownloadedDraft(null);
     setLeave(false);
     setIssueCount(0);
+    setDraftDirty(false);
     reportedErrors.current = 0;
     reviewDraft.current = null;
+    if (publishTimer.current !== null) {
+      window.clearTimeout(publishTimer.current);
+      publishTimer.current = null;
+    }
     pendingLocation.current = null;
   };
 
@@ -328,13 +336,35 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
     startOver();
   };
 
+  const publishLatestDraft = useCallback(() => {
+    if (publishTimer.current !== null) {
+      window.clearTimeout(publishTimer.current);
+      publishTimer.current = null;
+    }
+    if (reviewDraft.current) setDraft(reviewDraft.current);
+  }, []);
+
   const onReviewChange = useCallback((state: { draft: DraftFiles; issueCount: number }) => {
     reviewDraft.current = state.draft;
-    setDraft((current) => (current === state.draft ? current : state.draft));
     if (reportedErrors.current === 0 && state.issueCount > 0) trackTemplateEvent("template_error", { step: 3 });
     reportedErrors.current = state.issueCount;
     setIssueCount((current) => (current === state.issueCount ? current : state.issueCount));
+    const saved = downloadedDraftRef.current;
+    const dirty = saved === null || !sameDraft(saved, state.draft);
+    setDraftDirty((current) => (current === dirty ? current : dirty));
+    if (publishTimer.current !== null) window.clearTimeout(publishTimer.current);
+    publishTimer.current = window.setTimeout(() => {
+      publishTimer.current = null;
+      setDraft(reviewDraft.current);
+    }, DRAFT_PUBLISH_MS);
   }, []);
+
+  useEffect(
+    () => () => {
+      if (publishTimer.current !== null) window.clearTimeout(publishTimer.current);
+    },
+    []
+  );
 
   const generateEnabled = canGenerate({
     signedIn: Boolean(session.idToken),
@@ -394,7 +424,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                     disabled={issueCount > 0}
                     onClick={() => {
                       if (reviewDraft.current && issueCount === 0) {
-                        setDraft(reviewDraft.current);
+                        publishLatestDraft();
                         setStep(4);
                       }
                     }}
@@ -484,7 +514,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                   onReviewChange={onReviewChange}
                   onDownload={(next) => {
                     reviewDraft.current = next;
-                    setDraft(next);
+                    publishLatestDraft();
                     setStep(4);
                   }}
                 />
@@ -496,6 +526,7 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
                 draft={draft}
                 onDownloaded={() => {
                   setDownloadedDraft(draft);
+                  setDraftDirty(false);
                   setDownloaded(true);
                 }}
                 onBack={() => setStep(3)}

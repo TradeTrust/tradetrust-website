@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { TemplateFiles } from "./generate";
 import { ReviewStep } from "./ReviewStep";
@@ -253,25 +253,29 @@ describe("generated preview", () => {
     expect(srcdoc).toContain("East Meets West Fine Wines");
   });
 
-  it("updates the preview as the template and credentialSubject are edited", () => {
+  it("updates the preview after typing pauses, without reloading it on each keystroke", async () => {
     render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
     const template = screen.getByRole("textbox", { name: "HTML template (editable)" }) as HTMLTextAreaElement;
     fireEvent.change(template, {
       target: { value: template.value.replace("Certificate of Origin", "Edited Certificate") },
     });
-    expect(templateSrcdoc()).toContain("Edited Certificate");
+    expect(template.value).toContain("Edited Certificate");
+    expect(templateSrcdoc()).toContain("Certificate of Origin");
+    await waitFor(() => expect(templateSrcdoc()).toContain("Edited Certificate"));
     expect(templateSrcdoc()).not.toContain("Certificate of Origin");
 
     fireEvent.click(screen.getByRole("tab", { name: "3 · credentialSubject" }));
     const subject = screen.getByRole("textbox", { name: "credentialSubject (editable)" }) as HTMLTextAreaElement;
     fireEvent.change(subject, { target: { value: subject.value.replace("Treasury Wine Estates", "New Winery") } });
-    expect(templateSrcdoc()).toContain("New Winery");
+    expect(templateSrcdoc()).toContain("Treasury Wine Estates");
+    await waitFor(() => expect(templateSrcdoc()).toContain("New Winery"));
     expect(templateSrcdoc()).not.toContain("Treasury Wine Estates");
 
     fireEvent.click(screen.getByRole("tab", { name: "2 · Stylesheet" }));
     const stylesheet = screen.getByRole("textbox", { name: "Stylesheet (editable)" }) as HTMLTextAreaElement;
     fireEvent.change(stylesheet, { target: { value: `${stylesheet.value}\n.edited { color: #123456; }` } });
-    expect(templateSrcdoc()).toContain(".edited { color: #123456; }");
+    expect(templateSrcdoc()).not.toContain(".edited { color: #123456; }");
+    await waitFor(() => expect(templateSrcdoc()).toContain(".edited { color: #123456; }"));
   });
 
   it("shows markup in a credentialSubject value as text", () => {

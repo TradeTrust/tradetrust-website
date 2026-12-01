@@ -14,12 +14,23 @@ import {
   syncRename,
 } from "./templateFiles";
 
+/** Wait until typing pauses before swapping the preview iframe, so each key does not blank the page. */
+const PREVIEW_PAUSE_MS = 250;
+
 const TABS: Array<{ id: FileTab; label: string; name: string }> = [
   { id: "tpl", label: "1 · HTML template", name: "HTML template" },
   { id: "css", label: "2 · Stylesheet", name: "Stylesheet" },
   { id: "cs", label: "3 · credentialSubject", name: "credentialSubject" },
   { id: "ctx", label: "4 · @context", name: "@context" },
 ];
+
+function renderStablePreview(document: Record<string, unknown>, host: HTMLElement): void {
+  const current = host.querySelector("iframe");
+  const height = current instanceof HTMLIFrameElement ? current.style.height : "";
+  renderInlineHtmlTemplate(document, host);
+  const next = host.querySelector("iframe");
+  if (next instanceof HTMLIFrameElement && height) next.style.height = height;
+}
 
 interface ReviewStepProps {
   files: TemplateFiles;
@@ -53,12 +64,20 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
 
   const issues = checkDraft(draft);
   const changed = (Object.keys(original) as FileTab[]).some((key) => draft[key] !== original[key]);
+  const template = draft.tpl;
+  const stylesheet = draft.css;
+  const subjectText = draft.cs;
   const previewDocument = useMemo(() => {
-    const built = inlinePreviewDocument(draft, files.documentType);
+    const built = inlinePreviewDocument(
+      { tpl: template, css: stylesheet, cs: subjectText, ctx: "" },
+      files.documentType
+    );
     const subject = (built.document.credentialSubject || {}) as Record<string, string>;
     if (built.parsed) lastSubject.current = subject;
     return { ...built.document, credentialSubject: built.parsed ? subject : lastSubject.current };
-  }, [draft, files.documentType]);
+  }, [template, stylesheet, subjectText, files.documentType]);
+  const [settledPreview, setSettledPreview] = useState(previewDocument);
+  const settledPreviewRef = useRef(previewDocument);
 
   useEffect(() => {
     // Mount used to report the generated files and replace a draft the page already stored.
@@ -133,9 +152,18 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   }, [cursor, tab]);
 
   useEffect(() => {
+    if (settledPreviewRef.current === previewDocument) return undefined;
+    const timer = window.setTimeout(() => {
+      settledPreviewRef.current = previewDocument;
+      setSettledPreview(previewDocument);
+    }, PREVIEW_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [previewDocument]);
+
+  useEffect(() => {
     if (view !== "template" || !previewHostRef.current) return;
-    renderInlineHtmlTemplate(previewDocument, previewHostRef.current);
-  }, [previewDocument, view]);
+    renderStablePreview(settledPreview, previewHostRef.current);
+  }, [settledPreview, view]);
 
   return (
     <>
