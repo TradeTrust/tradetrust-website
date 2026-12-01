@@ -115,19 +115,6 @@ export const DownloadStep: FunctionComponent<DownloadStepProps> = ({ documentTyp
             Read the guide ↗
           </a>
         </div>
-        <div className="flex flex-col gap-2 rounded-lg border-2 border-dashed border-[#B4BCC2] bg-white p-6">
-          <span className="self-start rounded bg-[#E7EAEC] px-2 py-0.5 text-xs font-bold text-[#454B50]">
-            Coming later
-          </span>
-          <h4 className="m-0 text-base font-bold text-[#454B50]">Next: issue a document with it</h4>
-          <p className="m-0 text-sm leading-6 text-[#5F6970]">
-            Take the files to{" "}
-            <a href="https://ref.tradetrust.io/creator" className="font-bold">
-              ref.tradetrust.io/creator
-            </a>
-            , choose &quot;bring your own template&quot;, and issue on the sandbox identity.
-          </p>
-        </div>
       </aside>
       <section
         aria-label="Feedback"

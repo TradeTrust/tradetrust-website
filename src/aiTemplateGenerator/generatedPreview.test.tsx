@@ -49,6 +49,20 @@ describe("checkDraft markup validation", () => {
   const markupErrors = (tpl: string) =>
     checkDraft(draft(tpl)).filter((issue) => issue.tab === "tpl" && issue.message.includes("event handlers"));
 
+  it("allows a pasted seal or background and rejects an external stylesheet url", () => {
+    const image = 'data:image/png;base64,iVBORw0KGgo=';
+    const withSeal = checkDraft({
+      ...draft("<p></p>"),
+      css: `.page { background-image: url("${image}"); }`,
+    });
+    expect(withSeal.filter((issue) => issue.tab === "css")).toEqual([]);
+    const remote = checkDraft({
+      ...draft("<p></p>"),
+      css: '.page { background-image: url("https://example.com/seal.png"); }',
+    });
+    expect(remote.some((issue) => issue.tab === "css" && issue.message.includes("data:image"))).toBe(true);
+  });
+
   it("accepts body content, including the text javascript:", () => {
     expect(markupErrors("<h1>Certificate</h1><p>See javascript: only as text.</p>")).toEqual([]);
     expect(markupErrors('<a href="https://example.com/javascript:guide">Guide</a>')).toEqual([]);

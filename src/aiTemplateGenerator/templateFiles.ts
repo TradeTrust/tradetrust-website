@@ -35,7 +35,7 @@ const VOID_TAGS = new Set([
 
 export const FILE_NOTES: Record<FileTab, string> = {
   tpl: "The HTML template, in the INLINE_HTML_TEMPLATE format: data-field fills an element from the credentialSubject, one element per field. Keys are flat, with no dots and no lists. Renamed and new data-field names are copied to the credentialSubject and @context.",
-  css: "The stylesheet for the HTML template. All styling goes here: the template itself has no style or link tags. Class names match the template.",
+  css: 'The stylesheet for the HTML template. All styling goes here: the template itself has no style or link tags. Class names match the template. A seal or page background is a pasted image: background-image: url("data:image/png;base64,..."). An https address is not allowed.',
   cs: 'The credentialSubject is an object. Each property name is a data-field from the HTML template, and each value is { "key", "value" }. key is the label printed on the document and value is the text copied from it. A signature value is the same data:image base64 URL used on its img. Change a value and the preview above changes. The download keeps the fields and clears the values.',
   ctx: "The @context. Every field name in the HTML template must be defined here. Rename a term here and the HTML template follows.",
 };
@@ -61,6 +61,23 @@ export function formatMarkup(source: string): string {
   return lines.join("\n");
 }
 
+const SAFE_CSS_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/]+={0,2}$/i;
+
+/** The argument of a url() that starts at `start`, and the index just after that url(). */
+function cssUrlAt(text: string, start: number): { end: number; value: string } | null {
+  const open = text.indexOf("(", start);
+  if (open < 0) return null;
+  let cursor = open + 1;
+  while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1;
+  const quote = text[cursor] === '"' || text[cursor] === "'" ? text[cursor] : "";
+  if (quote) cursor += 1;
+  const valueStart = cursor;
+  const valueEnd = quote ? text.indexOf(quote, valueStart) : text.indexOf(")", valueStart);
+  if (valueEnd < 0) return null;
+  const close = quote ? text.indexOf(")", valueEnd + 1) : valueEnd;
+  return { end: close < 0 ? text.length : close + 1, value: text.slice(valueStart, valueEnd).trim() };
+}
+
 /** Breaks a minified stylesheet into one declaration per line. */
 export function formatStylesheet(source: string): string {
   const text = source.replace(/\r\n/g, "\n").trim();
@@ -82,6 +99,14 @@ export function formatStylesheet(source: string): string {
       push(comment.replace(/\s+/g, " ").trim());
       index += comment.length;
       continue;
+    }
+    if (/^url\s*\(/i.test(text.slice(index))) {
+      const parsed = cssUrlAt(text, index);
+      if (parsed && parsed.end > index) {
+        buffer += text.slice(index, parsed.end);
+        index = parsed.end;
+        continue;
+      }
     }
     const quote = text[index];
     if (quote === '"' || quote === "'") {
@@ -245,12 +270,20 @@ function checkCss(text: string): FileIssue[] {
       message: "@import is not allowed. Put the rules in this file.",
     });
   }
-  const url = text.search(/url\s*\(/i);
-  if (url >= 0) {
+  const urls = /url\s*\(/gi;
+  let url: RegExpExecArray | null;
+  while ((url = urls.exec(text))) {
+    const parsed = cssUrlAt(text, url.index);
+    const image = parsed?.value.replace(/\s+/g, "") ?? "";
+    if (SAFE_CSS_IMAGE.test(image)) {
+      if (parsed) urls.lastIndex = parsed.end;
+      continue;
+    }
     issues.push({
       tab: "css",
-      line: lineOf(text, url),
-      message: "url() is not allowed. The stylesheet cannot load external files.",
+      line: lineOf(text, url.index),
+      message:
+        'Only a pasted data:image is allowed in url(). An address such as https:// is not. Use background-image: url("data:image/png;base64,...").',
     });
   }
   const markup = text.search(/</);
