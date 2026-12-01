@@ -151,6 +151,31 @@ function templateSrcdoc(): string {
 }
 
 describe("generated preview", () => {
+  it("shows an uploaded pdf without a sandbox so Chrome can render it", () => {
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => "blob:upload-preview");
+    URL.revokeObjectURL = jest.fn();
+    try {
+      const upload = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "certificate.pdf", {
+        type: "application/pdf",
+      });
+      render(
+        <ReviewStep files={files} upload={upload} onDownload={() => undefined} onReviewChange={() => undefined} />
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Your uploaded file" }));
+      const frame = document.querySelector("iframe[title='Your uploaded file']");
+      if (!(frame instanceof HTMLIFrameElement)) throw new Error("uploaded file preview is missing");
+      expect(frame.hasAttribute("sandbox")).toBe(false);
+      expect(frame.getAttribute("src")).toBe("blob:upload-preview");
+      const preview = (URL.createObjectURL as jest.Mock).mock.calls[0][0] as Blob;
+      expect(preview.type).toBe("application/pdf");
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  });
+
   it("renders the template in a sandboxed iframe", () => {
     render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
     const frame = document.querySelector("iframe[title='Document']");

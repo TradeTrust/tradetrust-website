@@ -75,7 +75,13 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
       setUploadUrl(null);
       return undefined;
     }
-    const url = URL.createObjectURL(upload);
+    // Chrome refuses to draw a PDF inside a sandboxed iframe and shows "This page has been blocked by Chrome".
+    // A forced PDF type keeps a mislabeled upload from running as same-origin HTML once the sandbox is gone.
+    const preview =
+      upload.type === "application/pdf" || /\.pdf$/i.test(upload.name)
+        ? new Blob([upload], { type: "application/pdf" })
+        : upload;
+    const url = URL.createObjectURL(preview);
     setUploadUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [upload]);
@@ -194,7 +200,6 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
               <iframe
                 title="Your uploaded file"
                 src={uploadUrl}
-                sandbox=""
                 className="h-[640px] w-full rounded-lg border border-[#E2E3E7] bg-white"
               />
             )
