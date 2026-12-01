@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { TemplateFiles } from "./generate";
 import { ReviewStep } from "./ReviewStep";
@@ -9,7 +9,6 @@ import {
   draftFromFiles,
   formatMarkup,
   formatStylesheet,
-  generatedPreview,
   prettifyFile,
   syncRename,
 } from "./templateFiles";
@@ -131,30 +130,46 @@ describe("template file formatting", () => {
   });
 });
 
+function templateSrcdoc(): string {
+  const frame = document.querySelector("iframe[title='Document']");
+  if (!(frame instanceof HTMLIFrameElement)) throw new Error("template preview is missing");
+  return frame.srcdoc;
+}
+
 describe("generated preview", () => {
-  it("groups the printed labels and the values from the credentialSubject", () => {
-    const preview = generatedPreview(draftFromFiles(files), {
-      documentType: files.documentType,
-      template: files.template,
-      fields: files.fields,
-    });
-    expect(preview?.title).toBe("Certificate of Origin");
-    expect(preview?.subtitle).toBe("Form for China-Australia Free Trade Agreement");
-    expect(preview?.groups.map((group) => group.name)).toEqual(["Exporter", "Importer"]);
-    expect(preview?.groups[0].fields[0]).toMatchObject({ label: "Name", value: "Treasury Wine Estates" });
+  it("renders the template in a sandboxed iframe", () => {
+    render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    const frame = document.querySelector("iframe[title='Document']");
+    if (!(frame instanceof HTMLIFrameElement)) throw new Error("template preview is missing");
+    expect(frame.getAttribute("sandbox") || "").not.toContain("allow-scripts");
+    const srcdoc = frame.srcdoc;
+    expect(srcdoc).toContain("Certificate of Origin");
+    expect(srcdoc).toContain("Form for China-Australia Free Trade Agreement");
+    expect(srcdoc).toContain("Exporter");
+    expect(srcdoc).toContain("Importer");
+    expect(srcdoc).toContain("Treasury Wine Estates");
+    expect(srcdoc).toContain("East Meets West Fine Wines");
   });
 
-  it("renders the generated template as grouped field cards", () => {
+  it("updates the preview as the template and credentialSubject are edited", () => {
     render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const preview = screen.getByRole("article", { name: "Generated template" });
-    expect(within(preview).getByRole("heading", { name: "Certificate of Origin" })).toBeInTheDocument();
-    expect(within(preview).getByText("Form for China-Australia Free Trade Agreement")).toBeInTheDocument();
-    expect(within(preview).getByText("Exporter")).toBeInTheDocument();
-    expect(within(preview).getByText("Importer")).toBeInTheDocument();
-    expect(within(preview).getAllByText("Name")).toHaveLength(2);
-    expect(within(preview).getByText("Treasury Wine Estates")).toBeInTheDocument();
-    expect(within(preview).getByText("East Meets West Fine Wines")).toBeInTheDocument();
-    expect(screen.queryByTitle("Document")).not.toBeInTheDocument();
+    const template = screen.getByRole("textbox", { name: "HTML template (editable)" }) as HTMLTextAreaElement;
+    fireEvent.change(template, {
+      target: { value: template.value.replace("Certificate of Origin", "Edited Certificate") },
+    });
+    expect(templateSrcdoc()).toContain("Edited Certificate");
+    expect(templateSrcdoc()).not.toContain("Certificate of Origin");
+
+    fireEvent.click(screen.getByRole("tab", { name: "3 · credentialSubject" }));
+    const subject = screen.getByRole("textbox", { name: "credentialSubject (editable)" }) as HTMLTextAreaElement;
+    fireEvent.change(subject, { target: { value: subject.value.replace("Treasury Wine Estates", "New Winery") } });
+    expect(templateSrcdoc()).toContain("New Winery");
+    expect(templateSrcdoc()).not.toContain("Treasury Wine Estates");
+
+    fireEvent.click(screen.getByRole("tab", { name: "2 · Stylesheet" }));
+    const stylesheet = screen.getByRole("textbox", { name: "Stylesheet (editable)" }) as HTMLTextAreaElement;
+    fireEvent.change(stylesheet, { target: { value: `${stylesheet.value}\n.edited { color: #123456; }` } });
+    expect(templateSrcdoc()).toContain(".edited { color: #123456; }");
   });
 
   it("shows markup in a credentialSubject value as text", () => {
@@ -166,50 +181,47 @@ describe("generated preview", () => {
       },
     };
     render(<ReviewStep files={marked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const preview = screen.getByRole("article", { name: "Generated template" });
-    expect(within(preview).getByText('<img src="x" onerror="alert(1)">')).toBeInTheDocument();
-    expect(preview.querySelector("img")).toBeNull();
-    expect(preview.innerHTML).not.toContain('<img src="x"');
+    const srcdoc = templateSrcdoc();
+    expect(srcdoc).toContain('&lt;img src="x" onerror="alert(1)"&gt;');
+    expect(srcdoc).not.toContain('<img src="x"');
+    expect(document.querySelector("[data-testid='inline-template-preview'] img")).toBeNull();
   });
 
-  it("renders a data-image credentialSubject value as an image", () => {
+  it("renders a data-image credentialSubject value on an image field", () => {
     const src = "data:image/png;base64,iVBORw0KGgo=";
     const signed = {
       ...files,
+      template: `${files.template}<img alt="Signature" data-field="exporterName">`,
       credentialSubject: {
         ...files.credentialSubject,
         exporterName: { key: "Signature", value: src },
       },
     };
     render(<ReviewStep files={signed} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const preview = screen.getByRole("article", { name: "Generated template" });
-    expect(within(preview).getByRole("img", { name: "Signature" })).toHaveAttribute("src", src);
-    expect(within(preview).queryByText(src)).not.toBeInTheDocument();
+    expect(templateSrcdoc()).toContain(`src="${src}"`);
   });
 
   it("does not run a script pasted into the template", () => {
     const attacked = { ...files, template: `${files.template}<script>window.__xss=1</script>` };
     render(<ReviewStep files={attacked} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
-    expect(screen.queryByRole("article", { name: "Generated template" })).not.toBeInTheDocument();
-    expect(screen.getByText("The preview appears when the four files are valid.")).toBeInTheDocument();
-    expect(screen.queryByTitle("Document")).not.toBeInTheDocument();
+    const frame = document.querySelector("iframe[title='Document']");
+    if (!(frame instanceof HTMLIFrameElement)) throw new Error("template preview is missing");
+    expect(frame.getAttribute("sandbox") || "").not.toContain("allow-scripts");
   });
 
-  it("shows the field name when the extracted value is empty", () => {
-    const draft = draftFromFiles({
+  it("leaves an empty credentialSubject value blank", () => {
+    const empty = {
       ...files,
       credentialSubject: {
         exporterName: { key: "Name", value: "" },
         importerName: { key: "Name", value: "East Meets West Fine Wines" },
       },
-    });
-    const preview = generatedPreview(draft, {
-      documentType: files.documentType,
-      template: files.template,
-      fields: files.fields,
-    });
-    expect(preview?.groups[0].fields[0].value).toBe("exporterName");
+    };
+    render(<ReviewStep files={empty} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    const srcdoc = templateSrcdoc();
+    expect(srcdoc).toContain("East Meets West Fine Wines");
+    expect(srcdoc).not.toContain(">exporterName<");
   });
 
   it("restores a page-owned draft after remount and keeps it for download", () => {
@@ -245,18 +257,27 @@ describe("generated preview", () => {
     expect(onDownload).toHaveBeenCalledWith(expect.objectContaining({ tpl: saved.tpl }));
   });
 
-  it("shows an empty value as its field name in the preview", () => {
-    const empty = {
+  it("opens the named file tab and selects the error line", () => {
+    const broken = {
       ...files,
-      credentialSubject: {
-        exporterName: { key: "Name", value: "" },
-        importerName: { key: "Name", value: "East Meets West Fine Wines" },
-      },
+      template: '<h1>Certificate of Origin</h1>\n<label>COO ID\n<span data-field="exporterName"></span>',
     };
-    render(<ReviewStep files={empty} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
-    const preview = screen.getByRole("article", { name: "Generated template" });
-    expect(within(preview).getByText("exporterName")).toBeInTheDocument();
-    expect(within(preview).getByText("East Meets West Fine Wines")).toBeInTheDocument();
+    render(<ReviewStep files={broken} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    expect(screen.getByText(/add one in the HTML template and it is added to both/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Renamed and new data-field names are copied to the credentialSubject and @context/)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "2 · Stylesheet" }));
+    const error = screen.getByRole("button", { name: /<label> is never closed/ });
+    const line = Number(error.textContent?.match(/line (\d+)/)?.[1]);
+    fireEvent.click(error);
+    const editor = screen.getByRole("textbox", { name: "HTML template (editable)" }) as HTMLTextAreaElement;
+    const rows = editor.value.split("\n");
+    const start = rows.slice(0, line - 1).reduce((total, row) => total + row.length + 1, 0);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.selectionStart).toBe(start);
+    expect(editor.selectionEnd).toBe(start + rows[line - 1].length);
+    expect(rows[line - 1]).toContain("<label>");
   });
 
   it("downloads credentialSubject with keys and labels and empty values", async () => {

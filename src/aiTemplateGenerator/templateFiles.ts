@@ -1,4 +1,4 @@
-import { TemplateField, TemplateFiles } from "./generate";
+import { TemplateFiles } from "./generate";
 
 export type FileTab = "tpl" | "css" | "cs" | "ctx";
 
@@ -34,7 +34,7 @@ const VOID_TAGS = new Set([
 ]);
 
 export const FILE_NOTES: Record<FileTab, string> = {
-  tpl: "The HTML template, in the INLINE_HTML_TEMPLATE format: data-field fills an element from the credentialSubject, one element per field. Keys are flat, with no dots and no lists. A renamed data-field name is copied to the credentialSubject and the @context.",
+  tpl: "The HTML template, in the INLINE_HTML_TEMPLATE format: data-field fills an element from the credentialSubject, one element per field. Keys are flat, with no dots and no lists. Renamed and new data-field names are copied to the credentialSubject and @context.",
   css: "The stylesheet for the HTML template. All styling goes here: the template itself has no style or link tags. Class names match the template.",
   cs: 'The credentialSubject is an object. Each property name is a data-field from the HTML template, and each value is { "key", "value" }. key is the label printed on the document and value is the text copied from it. A signature value is the same data:image base64 URL used on its img. Change a value and the preview above changes. The download keeps the fields and clears the values.',
   ctx: "The @context. Every field name in the HTML template must be defined here. Rename a term here and the HTML template follows.",
@@ -673,128 +673,48 @@ function renameSubjectKey(text: string, from: string, to: string): string {
   return JSON.stringify({ credentialSubject: subject }, null, 2);
 }
 
-export type PreviewFieldCard = { name: string; label: string; value: string };
-
-export type PreviewGroup = { name: string; fields: PreviewFieldCard[] };
-
-export type GeneratedPreview = {
-  title: string;
-  subtitle: string | null;
-  groups: PreviewGroup[];
-};
-
-function plainText(element: Element): string {
-  return (element.textContent || "").replace(/\s+/g, " ").trim();
-}
-
-function humanizeDocumentType(value: string): string {
-  const cleaned = value.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
-  if (!cleaned) return "Document";
-  if (/[A-Z]/.test(cleaned) && cleaned.includes(" ")) return cleaned;
-  return cleaned.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-}
-
-/** Field cards for the Check & rename preview, in template order, grouped like the design. */
-export function generatedPreview(
-  draft: DraftFiles,
-  source: { documentType: string; template: string; fields: TemplateField[] }
-): GeneratedPreview | null {
-  const parsed = subjectFrom(draft.cs);
-  if (!parsed.subject || checkHtml(draft.tpl).length || checkCss(draft.css).length) return null;
-  const wrapped = new DOMParser().parseFromString(`<div id="tt-root">${draft.tpl}</div>`, "text/html");
+/**
+ * Points an `<img data-field>` at `data-field-src` so `renderInlineHtmlTemplate` sets its `src`.
+ * The downloaded template is left unchanged.
+ */
+function htmlForInlinePreview(html: string): string {
+  const wrapped = new DOMParser().parseFromString(`<div id="tt-root">${html}</div>`, "text/html");
   const root = wrapped.getElementById("tt-root");
-  if (!root) return null;
-
-  const titleNode = Array.from(root.querySelectorAll("h1")).find((node) => !node.querySelector("[data-field]"));
-  const title = titleNode ? plainText(titleNode) : humanizeDocumentType(source.documentType);
-  const subtitleNode = titleNode?.nextElementSibling;
-  const subtitle =
-    subtitleNode &&
-    !subtitleNode.querySelector("[data-field]") &&
-    !/^H[1-6]$/.test(subtitleNode.tagName) &&
-    plainText(subtitleNode).length > 0 &&
-    plainText(subtitleNode).length < 160
-      ? plainText(subtitleNode)
-      : null;
-
-  const headingFor = new Map<string, string>();
-  let heading = "";
-  root.querySelectorAll("h2,h3,h4,[data-field]").forEach((element) => {
-    if (element.hasAttribute("data-field")) {
-      const name = element.getAttribute("data-field") || "";
-      if (name && !headingFor.has(name)) headingFor.set(name, heading);
-      return;
-    }
-    heading = plainText(element);
+  if (!root) return html;
+  root.querySelectorAll("img[data-field]").forEach((img) => {
+    if (img.hasAttribute("data-field-src")) return;
+    img.setAttribute("data-field-src", img.getAttribute("data-field") || "");
+    img.removeAttribute("data-field");
   });
-
-  const originalNames = dataFields(source.template).map((field) => field.name);
-  const currentNames = dataFields(draft.tpl).map((field) => field.name);
-  const groupByName = new Map(source.fields.map((field) => [field.name, field.group]));
-  const seen = new Set<string>();
-  const groups: PreviewGroup[] = [];
-  const byGroup = new Map<string, PreviewGroup>();
-
-  currentNames.forEach((name, index) => {
-    if (!NAME_RULE.test(name) || seen.has(name) || !parsed.subject?.[name]) return;
-    seen.add(name);
-    const renamedFrom = originalNames.length === currentNames.length ? originalNames[index] : name;
-    const groupName = (groupByName.get(name) || groupByName.get(renamedFrom) || headingFor.get(name) || "").trim();
-    let group = byGroup.get(groupName);
-    if (!group) {
-      group = { name: groupName, fields: [] };
-      byGroup.set(groupName, group);
-      groups.push(group);
-    }
-    const entry = parsed.subject[name];
-    group.fields.push({ name, label: entry.key, value: entry.value.trim() ? entry.value : name });
-  });
-
-  return { title: title || humanizeDocumentType(source.documentType), subtitle, groups };
+  return root.innerHTML;
 }
 
-/** The document `renderInlineHtmlTemplate` renders. A blank value is shown as its field name. */
-export function inlinePreviewDocument(draft: DraftFiles, templateName: string): Record<string, unknown> | null {
-  if (checkHtml(draft.tpl).length || checkCss(draft.css).length) return null;
+/** The document `renderInlineHtmlTemplate` renders. `parsed` is false while credentialSubject JSON is incomplete. */
+export function inlinePreviewDocument(
+  draft: DraftFiles,
+  templateName: string
+): { parsed: boolean; document: Record<string, unknown> } {
   const parsed = subjectFrom(draft.cs);
-  if (!parsed.subject || parsed.issues.length) return null;
   const credentialSubject: Record<string, string> = {};
-  Object.entries(parsed.subject).forEach(([name, entry]) => {
-    credentialSubject[name] = entry.value.trim() ? entry.value : name;
-  });
+  if (parsed.subject) {
+    Object.entries(parsed.subject).forEach(([name, entry]) => {
+      credentialSubject[name] = entry.value;
+    });
+  }
   return {
-    credentialSubject,
-    renderMethod: {
-      type: "INLINE_HTML_TEMPLATE",
-      template: {
-        templateName: templateName || "document",
-        html: draft.tpl,
-        css: draft.css,
+    parsed: parsed.subject !== null,
+    document: {
+      credentialSubject,
+      renderMethod: {
+        type: "INLINE_HTML_TEMPLATE",
+        template: {
+          templateName: templateName || "document",
+          html: htmlForInlinePreview(draft.tpl),
+          css: draft.css,
+        },
       },
     },
   };
-}
-
-export function previewDocument(draft: DraftFiles): string | null {
-  const subject = subjectFrom(draft.cs);
-  if (!subject.subject || checkHtml(draft.tpl).length || checkCss(draft.css).length) return null;
-  const wrapped = new DOMParser().parseFromString(`<div id="tt-root">${draft.tpl}</div>`, "text/html");
-  const root = wrapped.getElementById("tt-root");
-  if (!root) return null;
-  root.querySelectorAll("script,iframe,object,embed,link,style").forEach((node) => node.remove());
-  const fields = Array.from(root.querySelectorAll("[data-field]"));
-  fields.forEach((element) => {
-    const name = element.getAttribute("data-field") || "";
-    const entry = subject.subject?.[name];
-    const value = entry && entry.value.trim() ? entry.value : "";
-    if (element.tagName === "IMG") {
-      if (value.startsWith("data:image/")) element.setAttribute("src", value);
-      return;
-    }
-    element.textContent = value || name;
-  });
-  const css = draft.css.replace(/</g, "");
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;"><style>${css}</style></head><body>${root.innerHTML}</body></html>`;
 }
 
 export function clearedSubject(text: string): string {

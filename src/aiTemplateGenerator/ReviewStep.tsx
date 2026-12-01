@@ -1,14 +1,15 @@
+import { renderInlineHtmlTemplate } from "@trustvc/trustvc";
 import React, { FunctionComponent, useEffect, useMemo, useRef, useState } from "react";
 import { trackTemplateEvent } from "./analytics";
 import { TemplateField, TemplateFiles } from "./generate";
 import {
   DraftFiles,
   FILE_NOTES,
+  FileIssue,
   FileTab,
-  GeneratedPreview,
   checkDraft,
   draftFromFiles,
-  generatedPreview,
+  inlinePreviewDocument,
   prettifyFile,
   syncRename,
 } from "./templateFiles";
@@ -29,56 +30,6 @@ interface ReviewStepProps {
   onReviewChange: (state: { draft: DraftFiles; issueCount: number }) => void;
 }
 
-function imageSource(value: string): string | null {
-  const trimmed = value.trim();
-  return /^data:image\//i.test(trimmed) ? trimmed : null;
-}
-
-const PreviewField: FunctionComponent<{ label: string; value: string }> = ({ label, value }) => {
-  const src = imageSource(value);
-  return (
-    <div className="w-full rounded border border-[#E2E3E7] bg-white px-3 py-2.5 sm:w-[273px]">
-      <p className="m-0 font-jakarta text-[10px] font-medium uppercase leading-normal tracking-[1px] text-[#636569]">
-        {label}
-      </p>
-      {src ? (
-        <img src={src} alt={label} className="mt-1 block max-h-40 max-w-full object-contain" />
-      ) : (
-        <p className="m-0 mt-1 min-h-[16px] break-words font-jakarta text-[13px] font-bold leading-normal text-[#424448]">
-          {value}
-        </p>
-      )}
-    </div>
-  );
-};
-
-const GeneratedTemplateView: FunctionComponent<{ preview: GeneratedPreview }> = ({ preview }) => (
-  <article aria-label="Generated template" className="w-full rounded-lg border border-[#E2E3E7] bg-white p-6">
-    <h3 className="m-0 border-b-2 border-[#2D5FAA] pb-3 font-jakarta text-[19px] font-bold leading-normal tracking-[0.38px] text-[#2D5FAA]">
-      {preview.title}
-    </h3>
-    {preview.subtitle && (
-      <p className="mb-0 mt-1 font-jakarta text-[11px] font-medium uppercase leading-normal tracking-[1.32px] text-[#636569]">
-        {preview.subtitle}
-      </p>
-    )}
-    {preview.groups.map((group) => (
-      <div key={group.name || "fields"} className="flex flex-col gap-2 pt-4">
-        {group.name && (
-          <p className="m-0 font-jakarta text-xs font-bold uppercase leading-normal tracking-[0.96px] text-[#2D5FAA]">
-            {group.name}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {group.fields.map((field) => (
-            <PreviewField key={field.name} label={field.label} value={field.value} />
-          ))}
-        </div>
-      </div>
-    ))}
-  </article>
-);
-
 export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   files,
   upload,
@@ -89,22 +40,25 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   const original = useMemo(() => draftFromFiles(files), [files]);
   const seed = savedDraft ?? original;
   const [draft, setDraft] = useState<DraftFiles>(seed);
-  const [valid, setValid] = useState<DraftFiles>(() => (checkDraft(seed).length === 0 ? seed : original));
   const [tab, setTab] = useState<FileTab>("tpl");
   const [view, setView] = useState<"template" | "upload">("template");
   const [tip, setTip] = useState(false);
   const [formatNote, setFormatNote] = useState<string | null>(null);
   const [uploadUrl, setUploadUrl] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ tab: FileTab; line: number; nonce: number } | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const previewHostRef = useRef<HTMLDivElement>(null);
+  const lastSubject = useRef<Record<string, string>>({});
   const ignorePristineMount = useRef(savedDraft !== null && savedDraft !== original);
 
   const issues = checkDraft(draft);
   const changed = (Object.keys(original) as FileTab[]).some((key) => draft[key] !== original[key]);
-  const shown = issues.length === 0 ? draft : valid;
-  const source = useMemo(
-    () => ({ documentType: files.documentType, template: files.template, fields: files.fields }),
-    [files]
-  );
-  const preview = useMemo(() => generatedPreview(shown, source), [shown, source]);
+  const previewDocument = useMemo(() => {
+    const built = inlinePreviewDocument(draft, files.documentType);
+    const subject = (built.document.credentialSubject || {}) as Record<string, string>;
+    if (built.parsed) lastSubject.current = subject;
+    return { ...built.document, credentialSubject: built.parsed ? subject : lastSubject.current };
+  }, [draft, files.documentType]);
 
   useEffect(() => {
     // Mount used to report the generated files and replace a draft the page already stored.
@@ -132,9 +86,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   const low = files.fields.filter((field) => typeof field.confidence === "number" && field.confidence < 0.85);
 
   const edit = (value: string) => {
-    const next = syncRename(draft, { ...draft, [tab]: value }, tab);
-    setDraft(next);
-    if (checkDraft(next).length === 0) setValid(next);
+    setDraft(syncRename(draft, { ...draft, [tab]: value }, tab));
   };
 
   const prettify = () => {
@@ -154,6 +106,31 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
 
   const uploadIsImage = Boolean(upload && (upload.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(upload.name)));
 
+  const openIssue = (issue: FileIssue) => {
+    setFormatNote(null);
+    setTab(issue.tab);
+    if (issue.line) setCursor({ tab: issue.tab, line: issue.line, nonce: Date.now() });
+  };
+
+  useEffect(() => {
+    if (!cursor || cursor.tab !== tab) return;
+    const editor = editorRef.current;
+    if (!editor) return;
+    const rows = editor.value.split("\n");
+    const index = Math.min(Math.max(cursor.line, 1), rows.length) - 1;
+    let start = 0;
+    for (let row = 0; row < index; row += 1) start += rows[row].length + 1;
+    editor.focus();
+    editor.setSelectionRange(start, start + rows[index].length);
+    const lineHeight = Number.parseFloat(window.getComputedStyle(editor).lineHeight);
+    if (Number.isFinite(lineHeight) && lineHeight > 0) editor.scrollTop = index * lineHeight;
+  }, [cursor, tab]);
+
+  useEffect(() => {
+    if (view !== "template" || !previewHostRef.current) return;
+    renderInlineHtmlTemplate(previewDocument, previewHostRef.current);
+  }, [previewDocument, view]);
+
   return (
     <>
       <section
@@ -164,8 +141,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
           <div className="min-w-0 max-w-full sm:max-w-[754px]">
             <div className="font-jakarta text-sm font-bold leading-normal text-[#424448]">Preview</div>
             <div className="font-jakarta text-xs font-medium leading-normal text-[#636569]">
-              Built from your HTML template, stylesheet and credentialSubject. Change a value in the credentialSubject
-              below and it changes here.
+              Built from your HTML template, stylesheet and credentialSubject. A change in those files below shows here.
             </div>
           </div>
           <div
@@ -199,23 +175,13 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             })}
           </div>
         </div>
-        {issues.length > 0 && (
+        {view === "template" && (
           <div
-            role="status"
-            className="flex items-start gap-2 rounded-lg border border-[#F3D58A] bg-[#FFF7E2] px-3 py-2.5 font-jakarta text-sm leading-6 text-[#6B4600]"
-          >
-            <strong className="font-bold">Preview paused.</strong> It shows your last valid version until the errors in
-            Your template files are fixed.
-          </div>
+            ref={previewHostRef}
+            data-testid="inline-template-preview"
+            className="w-full overflow-hidden rounded-lg border border-[#E2E3E7] bg-white"
+          />
         )}
-        {view === "template" &&
-          (preview ? (
-            <GeneratedTemplateView preview={preview} />
-          ) : (
-            <p className="m-0 font-jakarta text-sm text-[#636569]">
-              The preview appears when the four files are valid.
-            </p>
-          ))}
         {view === "upload" &&
           (uploadUrl ? (
             uploadIsImage ? (
@@ -248,8 +214,8 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             <h3 className="m-0 text-xl font-bold text-[#454B50]">Your template files</h3>
             <p className="mb-0 mt-1 max-w-[680px] text-sm leading-6 text-[#5F6970]">
               Every tab is editable: add elements, change labels and styles, rename fields or change the values. Rename
-              a field name in the HTML template, credentialSubject or @context and the other two update to match. The
-              preview updates as soon as all four files are valid and match each other.
+              a field name in the HTML template, credentialSubject or @context and the other two update to match; add
+              one in the HTML template and it is added to both. The preview updates as you edit.
             </p>
           </div>
           <div className="relative flex items-center gap-2">
@@ -259,7 +225,6 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
                 onClick={() => {
                   trackTemplateEvent("reset", { step: 3 });
                   setDraft(original);
-                  setValid(original);
                 }}
                 className="min-h-9 rounded-xl border border-[#D1D5D9] bg-white px-2.5 text-xs font-bold text-[#2D5FAA]"
               >
@@ -348,9 +313,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
           }`}
         >
           <div className="flex items-center justify-end gap-3 px-3 py-2">
-            {formatNote && (
-              <p className="m-0 mr-auto min-w-0 text-xs leading-5 text-[#E5675A]">{formatNote}</p>
-            )}
+            {formatNote && <p className="m-0 mr-auto min-w-0 text-xs leading-5 text-[#E5675A]">{formatNote}</p>}
             <button
               type="button"
               onClick={prettify}
@@ -361,6 +324,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             </button>
           </div>
           <textarea
+            ref={editorRef}
             value={draft[tab]}
             onFocus={(event) => {
               event.currentTarget.dataset.saved = event.currentTarget.value;
@@ -399,7 +363,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
                 <li key={`${issue.tab}-${issue.line}-${index}`}>
                   <button
                     type="button"
-                    onClick={() => setTab(issue.tab)}
+                    onClick={() => openIssue(issue)}
                     className="min-h-9 w-full rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] leading-6 text-[#7A160E]"
                   >
                     <strong>
