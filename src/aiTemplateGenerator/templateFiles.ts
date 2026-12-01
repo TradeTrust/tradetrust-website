@@ -93,10 +93,10 @@ function cssUrlAt(text: string, start: number): { end: number; value: string } |
 }
 
 /**
- * Index just after a CSS string at `index`.
+ * A CSS string at `index`, and the index just after it.
  * A finished string is kept whole. An unclosed one stops at the declaration or the line.
  */
-function skipCssString(text: string, index: number): number {
+function cssStringAt(text: string, index: number): { value: string; end: number } {
   const quote = text[index];
   const lineEnd = text.indexOf("\n", index + 1);
   const limit = lineEnd < 0 ? text.length : lineEnd;
@@ -106,11 +106,12 @@ function skipCssString(text: string, index: number): number {
       cursor += 2;
       continue;
     }
-    if (text[cursor] === quote) return cursor + 1;
+    if (text[cursor] === quote) return { value: text.slice(index + 1, cursor), end: cursor + 1 };
     cursor += 1;
   }
   const boundary = text.slice(index + 1, limit).search(/[;{}]/);
-  return boundary < 0 ? limit : index + 1 + boundary;
+  const end = boundary < 0 ? limit : index + 1 + boundary;
+  return { value: text.slice(index + 1, end), end };
 }
 
 /** Breaks a minified stylesheet into one declaration per line. */
@@ -295,6 +296,129 @@ function checkHtml(text: string): FileIssue[] {
   return issues;
 }
 
+const CSS_IMAGE_ISSUE =
+  'Only a pasted data:image is allowed in url(). An address such as https:// is not. Use background-image: url("data:image/png;base64,...").';
+
+/** These functions load a quoted address without url(). */
+const STRING_URL_FUNCTIONS = new Set([
+  "image",
+  "image-set",
+  "-webkit-image-set",
+  "cross-fade",
+  "-webkit-cross-fade",
+]);
+
+function isCssWhitespace(char: string | undefined): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
+}
+
+function isCssNewline(text: string, index: number): boolean {
+  const char = text[index];
+  return char === "\n" || char === "\r" || char === "\f";
+}
+
+function isCssNameStart(char: string | undefined): boolean {
+  return Boolean(char && /[A-Za-z_\u0080-\uFFFF]/.test(char));
+}
+
+function isCssNameChar(char: string | undefined): boolean {
+  return Boolean(char && /[A-Za-z0-9_\u0080-\uFFFF-]/.test(char));
+}
+
+function isValidCssEscape(text: string, index: number): boolean {
+  return text[index] === "\\" && index + 1 < text.length && !isCssNewline(text, index + 1);
+}
+
+/** One CSS escape at the backslash. A following newline is a line continuation and adds no character. */
+function readCssEscape(text: string, start: number): { char: string; end: number } {
+  let index = start + 1;
+  if (index >= text.length) return { char: "", end: text.length };
+  if (isCssNewline(text, index)) {
+    index += text[index] === "\r" && text[index + 1] === "\n" ? 2 : 1;
+    return { char: "", end: index };
+  }
+  if (/[0-9a-fA-F]/.test(text[index])) {
+    let hex = "";
+    while (hex.length < 6 && index < text.length && /[0-9a-fA-F]/.test(text[index])) {
+      hex += text[index];
+      index += 1;
+    }
+    if (isCssWhitespace(text[index])) index += text[index] === "\r" && text[index + 1] === "\n" ? 2 : 1;
+    const code = Number.parseInt(hex, 16);
+    const char =
+      code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? "\uFFFD" : String.fromCodePoint(code);
+    return { char, end: index };
+  }
+  const code = text.codePointAt(index) ?? 0;
+  const char = String.fromCodePoint(code);
+  return { char, end: index + char.length };
+}
+
+function decodeCssEscapes(value: string): string {
+  let decoded = "";
+  let index = 0;
+  while (index < value.length) {
+    if (value[index] === "\\" && index + 1 < value.length) {
+      const escaped = readCssEscape(value, index);
+      decoded += escaped.char;
+      index = escaped.end > index ? escaped.end : index + 1;
+      continue;
+    }
+    decoded += value[index];
+    index += 1;
+  }
+  return decoded;
+}
+
+function allowedCssImage(value: string): boolean {
+  return SAFE_CSS_IMAGE.test(decodeCssEscapes(value).replace(/\s+/g, ""));
+}
+
+function skipCssGap(text: string, index: number): number {
+  let cursor = index;
+  while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1;
+  return cursor;
+}
+
+function startsCssIdent(text: string, index: number): boolean {
+  const char = text[index];
+  if (char === "\\") return isValidCssEscape(text, index);
+  if (char === "-") {
+    const next = text[index + 1];
+    if (next === "-") return true;
+    if (next === "\\") return isValidCssEscape(text, index + 1);
+    return isCssNameStart(next);
+  }
+  return isCssNameStart(char);
+}
+
+function readCssIdent(text: string, start: number): { name: string; end: number } {
+  let index = start;
+  let name = "";
+  if (text[index] === "-") {
+    name = "-";
+    index += 1;
+  }
+  while (index < text.length) {
+    if (isValidCssEscape(text, index)) {
+      const escaped = readCssEscape(text, index);
+      if (escaped.end <= index) break;
+      name += escaped.char;
+      index = escaped.end;
+      continue;
+    }
+    if (!isCssNameChar(text[index])) break;
+    name += text[index];
+    index += 1;
+  }
+  if (index === start) return { name: text[start] || "", end: Math.min(text.length, start + 1) };
+  return { name, end: index };
+}
+
+function cssImageIssue(text: string, index: number): FileIssue {
+  return { tab: "css", line: lineOf(text, index), message: CSS_IMAGE_ISSUE };
+}
+
 function checkCss(text: string): FileIssue[] {
   const issues: FileIssue[] = [];
   const imported = text.search(/@import/i);
@@ -305,35 +429,65 @@ function checkCss(text: string): FileIssue[] {
       message: "@import is not allowed. Put the rules in this file.",
     });
   }
+  const stack: string[] = [];
   let index = 0;
   while (index < text.length) {
+    const start = index;
+    const char = text[index];
     if (text.startsWith("/*", index)) {
       const end = text.indexOf("*/", index + 2);
       index = end < 0 ? text.length : end + 2;
-      continue;
-    }
-    if (text[index] === '"' || text[index] === "'") {
-      index = skipCssString(text, index);
-      continue;
-    }
-    const url = /^url\s*\(/i.exec(text.slice(index));
-    if (!url) {
+    } else if (char === '"' || char === "'") {
+      const parsed = cssStringAt(text, index);
+      const parent = stack[stack.length - 1];
+      if (parent && STRING_URL_FUNCTIONS.has(parent) && !allowedCssImage(parsed.value)) {
+        issues.push(cssImageIssue(text, index));
+      }
+      index = parsed.end;
+    } else if (char === "@" && startsCssIdent(text, index + 1)) {
+      const ident = readCssIdent(text, index + 1);
+      if (ident.name.toLowerCase() === "import" && text.slice(index + 1, ident.end).includes("\\")) {
+        issues.push({
+          tab: "css",
+          line: lineOf(text, index),
+          message: "@import is not allowed. Put the rules in this file.",
+        });
+      }
+      index = ident.end;
+    } else if (char === ";" || char === "{" || char === "}") {
+      stack.length = 0;
       index += 1;
-      continue;
+    } else if (char === ")") {
+      stack.pop();
+      index += 1;
+    } else if (startsCssIdent(text, index)) {
+      const ident = readCssIdent(text, index);
+      const open = skipCssGap(text, ident.end);
+      if (text[open] === "(") {
+        const name = ident.name.toLowerCase();
+        if (name === "url") {
+          const parsed = cssUrlAt(text, index);
+          if (parsed && allowedCssImage(parsed.value)) {
+            index = Math.max(open + 1, parsed.end);
+          } else {
+            issues.push(cssImageIssue(text, index));
+            stack.push("");
+            index = open + 1;
+          }
+        } else {
+          stack.push(STRING_URL_FUNCTIONS.has(name) ? name : "");
+          index = open + 1;
+        }
+      } else {
+        index = ident.end;
+      }
+    } else if (char === "(") {
+      stack.push("");
+      index += 1;
+    } else {
+      index += 1;
     }
-    const parsed = cssUrlAt(text, index);
-    const image = parsed?.value.replace(/\s+/g, "") ?? "";
-    if (parsed && SAFE_CSS_IMAGE.test(image)) {
-      index = Math.max(index + url[0].length, parsed.end);
-      continue;
-    }
-    issues.push({
-      tab: "css",
-      line: lineOf(text, index),
-      message:
-        'Only a pasted data:image is allowed in url(). An address such as https:// is not. Use background-image: url("data:image/png;base64,...").',
-    });
-    index += url[0].length;
+    if (index <= start) index = start + 1;
   }
   const markup = text.search(/</);
   if (markup >= 0) {

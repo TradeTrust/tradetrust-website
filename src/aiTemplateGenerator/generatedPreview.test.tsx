@@ -85,6 +85,44 @@ describe("checkDraft markup validation", () => {
     expect(issues.map((issue) => issue.line)).toEqual([8, 9, 11]);
   });
 
+  it("rejects escaped resource names and image-set addresses, and keeps pasted images, colors and gradients", () => {
+    const image = "data:image/png;base64,iVBORw0KGgo=";
+    const cssIssues = (css: string) => checkDraft({ ...draft("<p></p>"), css }).filter((issue) => issue.tab === "css");
+    const allowed = [
+      `.page { color: rgb(0, 0, 0); background: linear-gradient(#fff, #000); }`,
+      `.page { background: radial-gradient(circle, hsl(0 0% 100%), #000); }`,
+      String.raw`.page { color: \72 ed; background: \6c inear-gradient(#fff, #000); }`,
+      `.page { background-image: image-set("${image}" 1x type("image/png")); }`,
+      `.page { background-image: -webkit-image-set('${image}' 1x); }`,
+      `.page { background-image: image("${image}"); }`,
+      `.page { background: cross-fade(linear-gradient(#fff, #000), url("${image}")); }`,
+      String.raw`.page { background-image: \75 rl("${image}"); }`,
+      String.raw`.page { background-image: url("data:image/png;base64,\69 VBORw0KGgo="); }`,
+    ];
+    allowed.forEach((css) => expect(cssIssues(css)).toEqual([]));
+
+    const blocked = [
+      String.raw`.page { background-image: \75 rl("https://example.com/seal.png"); }`,
+      String.raw`.page { background-image: \55RL("https://example.com/seal.png"); }`,
+      `.page { background-image: image-set("https://example.com/seal.png" 1x); }`,
+      `.page { background-image: image-set(url("${image}") 1x, "https://example.com/seal.png" 2x); }`,
+      String.raw`.page { background-image: \69 mage-set("https://example.com/seal.png" 1x); }`,
+      String.raw`.page { background-image: image\2dset("https://example.com/seal.png" 1x); }`,
+      `.page { background-image: -webkit-image-set("https://example.com/seal.png" 1x); }`,
+      `.page { background-image: image("https://example.com/seal.png"); }`,
+      String.raw`.page { background-image: image-set("\68 ttps://example.com/seal.png" 1x); }`,
+      `.page { background: cross-fade("https://example.com/seal.png", #fff); }`,
+      String.raw`@\69 mport "https://example.com/a.css";`,
+    ];
+    blocked.forEach((css) => {
+      const issues = cssIssues(css);
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues.some((issue) => issue.message.includes("data:image") || issue.message.includes("@import"))).toBe(
+        true
+      );
+    });
+  });
+
   it("accepts body content, including the text javascript:", () => {
     expect(markupErrors("<h1>Certificate</h1><p>See javascript: only as text.</p>")).toEqual([]);
     expect(markupErrors('<a href="https://example.com/javascript:guide">Guide</a>')).toEqual([]);
