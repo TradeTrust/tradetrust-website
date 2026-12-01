@@ -1,13 +1,23 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { onPostBuild, syncPreviewRedirects, PREVIEW_REDIRECTS, PREVIEW_REDIRECTS_MARKER } = require("./index");
+const { onPostBuild } = require("./index");
+const { syncPreviewRedirects, PREVIEW_REDIRECTS, PREVIEW_REDIRECTS_MARKER } = require("./redirects");
+
+const NETLIFY_EVENTS = ["onPreBuild", "onBuild", "onPostBuild", "onSuccess", "onError", "onEnd", "onPreDev", "onDev"];
 
 function tempPublishDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "preview-redirects-"));
 }
 
 describe("preview _redirects", () => {
+  it("exports only Netlify event handlers", () => {
+    const plugin = require("./index");
+    expect(Object.keys(plugin).every((name) => NETLIFY_EVENTS.includes(name))).toBe(true);
+    expect(Object.values(plugin).every((handler) => typeof handler === "function")).toBe(true);
+    expect(typeof plugin.onPostBuild).toBe("function");
+  });
+
   it("writes the template-generator proxy and SPA fallback only for deploy previews", () => {
     const publishDir = tempPublishDir();
     syncPreviewRedirects(publishDir, "deploy-preview");
