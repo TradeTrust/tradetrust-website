@@ -300,13 +300,7 @@ const CSS_IMAGE_ISSUE =
   'Only a pasted data:image is allowed in url(). An address such as https:// is not. Use background-image: url("data:image/png;base64,...").';
 
 /** These functions load a quoted address without url(). */
-const STRING_URL_FUNCTIONS = new Set([
-  "image",
-  "image-set",
-  "-webkit-image-set",
-  "cross-fade",
-  "-webkit-cross-fade",
-]);
+const STRING_URL_FUNCTIONS = new Set(["image", "image-set", "-webkit-image-set", "cross-fade", "-webkit-cross-fade"]);
 
 function isCssWhitespace(char: string | undefined): boolean {
   return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
