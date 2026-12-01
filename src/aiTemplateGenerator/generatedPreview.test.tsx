@@ -447,11 +447,12 @@ describe("generated preview", () => {
     try {
       downloadZip(files.documentType, draft);
       if (!blob) throw new Error("download did not create a blob");
+      const archive = blob;
       const text = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(reader.error);
-        reader.readAsText(blob);
+        reader.readAsText(archive);
       });
       expect(draft.tpl).toContain('<img alt="Signature" data-field="exporterName"');
       expect(text).toContain('<span data-field="exporterName"></span>');
