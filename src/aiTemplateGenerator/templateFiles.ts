@@ -228,9 +228,12 @@ function lineOf(text: string, index: number): number {
 
 function dataFields(text: string): Array<{ name: string; index: number }> {
   const found: Array<{ name: string; index: number }> = [];
-  const pattern = /(^|[^A-Za-z0-9_:-])data-field(?:-src)?(?![A-Za-z0-9_:-])\s*=\s*"([^"]*)"/g;
+  // Attribute names are case-insensitive and values may use either quote, as the DOM parser in htmlForInlinePreview accepts.
+  const pattern = /(^|[^A-Za-z0-9_:-])data-field(?:-src)?(?![A-Za-z0-9_:-])\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text))) found.push({ name: match[2], index: match.index + match[1].length });
+  while ((match = pattern.exec(text))) {
+    found.push({ name: match[2] ?? match[3], index: match.index + match[1].length });
+  }
   return found;
 }
 
@@ -635,8 +638,15 @@ function singleSwap(before: string[], after: string[]): [string, string] | "inva
 }
 
 function replaceDataField(html: string, from: string, to: string): string {
-  const pattern = new RegExp(`(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*")${from}(")`, "g");
-  return html.replace(pattern, `$1$2$3${to}$4`);
+  const name = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*)(["'])${name}\\4`,
+    "gi"
+  );
+  return html.replace(
+    pattern,
+    (_match, before, attr, equals, quote) => `${before}${attr}${equals}${quote}${to}${quote}`
+  );
 }
 
 function readTerms(text: string): Record<string, ContextTerm> | null {

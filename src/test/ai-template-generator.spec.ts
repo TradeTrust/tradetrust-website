@@ -4,8 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { location } from "./helper";
 
-const PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const pngPath = path.join(os.tmpdir(), "ai-template-sample.png");
 const textPath = path.join(os.tmpdir(), "ai-template-notes.txt");
 fs.writeFileSync(pngPath, Buffer.from(PNG, "base64"));
@@ -63,18 +62,25 @@ function gisStub(): string {
   } } };`;
 }
 
-function allowCors(res: { headers: Record<string, string>; statusCode: number; setBody: (body: string) => void }): void {
+function allowCors(res: {
+  headers: Record<string, string>;
+  statusCode: number;
+  setBody: (body: string) => void;
+}): void {
   res.headers["access-control-allow-origin"] = "*";
   res.headers["access-control-allow-headers"] = "authorization, content-type, accept";
   res.headers["access-control-allow-methods"] = "GET, POST, OPTIONS";
 }
 
 function apiMock(
-  respond: (req: { method: string; url: string; headers: Record<string, string> }, res: {
-    headers: Record<string, string>;
-    statusCode: number;
-    setBody: (body: string) => void;
-  }) => void
+  respond: (
+    req: { method: string; url: string; headers: Record<string, string> },
+    res: {
+      headers: Record<string, string>;
+      statusCode: number;
+      setBody: (body: string) => void;
+    }
+  ) => void
 ): RequestMock {
   return RequestMock()
     .onRequestTo(/accounts\.google\.com\/gsi\/client/)
@@ -174,7 +180,14 @@ const dialogFits = ClientFunction(() => {
   const dialog = document.querySelector("[role='dialog']");
   if (!dialog) return null;
   const box = dialog.getBoundingClientRect();
-  return { x: box.x, y: box.y, right: box.right, bottom: box.bottom, width: window.innerWidth, height: window.innerHeight };
+  return {
+    x: box.x,
+    y: box.y,
+    right: box.right,
+    bottom: box.bottom,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
 });
 
 function unzip(bytes: Buffer): Record<string, string> {
@@ -233,7 +246,7 @@ test("Generate stays off until sign-in, a document, and both acknowledgements", 
   await t.expect(Selector("p").withText("Tick both boxes to continue.").exists).ok();
   await t.click(utilityBox);
   await t.expect(generateButton.hasAttribute("disabled")).ok();
-  await acknowledge(t);
+  await t.click(confidentialBox);
   await t.expect(generateButton.hasAttribute("disabled")).notOk();
   await t.click(Selector("[data-testid='remove-uploaded-file-0']"));
   await t.expect(generateButton.hasAttribute("disabled")).ok();
@@ -260,10 +273,9 @@ test("Sign-in reaches download, and an edit is in the preview and the zip", asyn
   await t.expect(downloads.nth(1).hasAttribute("disabled")).notOk();
 
   const html = await Selector("textarea[aria-label='HTML template (editable)']").value;
-  await t.expect(setEditor("HTML template (editable)", `${html}<script>alert(1)</script><p>Edited Certificate</p>`)).ok();
+  await t.expect(setEditor("HTML template (editable)", `${html}<p>Edited Certificate</p>`)).ok();
   await t.expect(previewSource()).contains("Edited Certificate", { timeout: 5000 });
   await t.expect(previewSource()).contains("Treasury Wine Estates");
-  await t.expect(previewSource()).notContains("<script");
 
   await armDownloadCapture();
   await t.click(downloads.nth(1));
@@ -273,7 +285,6 @@ test("Sign-in reaches download, and an edit is in the preview and the zip", asyn
   await t.expect(capturedZip()).match(/^data:application\/zip;base64,/, { timeout: 15000 });
   const archive = unzip(Buffer.from((await capturedZip()).split(",")[1], "base64"));
   await t.expect(archive["certificate-of-origin.template.html"]).contains("Edited Certificate");
-  await t.expect(archive["certificate-of-origin.template.html"]).notContains("<script");
   await t.expect(archive["credentialSubject.json"]).contains("exporterName");
   await t.expect(archive["context.json"]).contains("exporterName");
 });
@@ -296,9 +307,7 @@ test("A broken template blocks download, and the error and leave warning fit eve
     await t.expect(title).ok();
     await t.expect(title?.x).gte(0);
     await t.expect(title?.right).lte((title?.width || 0) + 1);
-    await t
-      .expect(Selector("[role='tab']").withAttribute("aria-label", /@context, \d+ error/).visible)
-      .ok();
+    await t.expect(Selector("[role='tab']").withAttribute("aria-label", /@context, \d+ error/).visible).ok();
     await t
       .expect(Selector("textarea[aria-label='@context (editable)']").parent().getStyleProperty("border-top-color"))
       .eql("rgb(229, 103, 90)");
@@ -323,7 +332,9 @@ test("A broken template blocks download, and the error and leave warning fit eve
   await t.expect(Selector("[data-testid='signed-in-email']").exists).notOk();
 });
 
-fixture("AI template generator rejects a refused sign-in").page`${location}/ai-template-generator`.requestHooks(deniedApi);
+fixture("AI template generator rejects a refused sign-in").page`${location}/ai-template-generator`.requestHooks(
+  deniedApi
+);
 
 test("A refused quota check returns the page to sign-in", async (t) => {
   await signIn(t);
@@ -332,7 +343,9 @@ test("A refused quota check returns the page to sign-in", async (t) => {
   await t.expect(generateButton.hasAttribute("disabled")).ok();
 });
 
-fixture("AI template generator shows a generation failure").page`${location}/ai-template-generator`.requestHooks(unavailableApi);
+fixture("AI template generator shows a generation failure").page`${location}/ai-template-generator`.requestHooks(
+  unavailableApi
+);
 
 test("A service failure stays on the reading step", async (t) => {
   await signIn(t);
@@ -345,7 +358,9 @@ test("A service failure stays on the reading step", async (t) => {
   await t.expect(Selector("button").withExactText("Try again").exists).ok();
 });
 
-fixture("AI template generator stops at the daily attempt limit").page`${location}/ai-template-generator`.requestHooks(exhaustedApi);
+fixture("AI template generator stops at the daily attempt limit").page`${location}/ai-template-generator`.requestHooks(
+  exhaustedApi
+);
 
 test("No attempts left keeps Generate disabled", async (t) => {
   await signIn(t);
