@@ -233,7 +233,7 @@ test("Generate stays off until sign-in, a document, and both acknowledgements", 
   await t.expect(Selector("p").withText("Tick both boxes to continue.").exists).ok();
   await t.click(utilityBox);
   await t.expect(generateButton.hasAttribute("disabled")).ok();
-  await acknowledge(t);
+  await t.click(confidentialBox);
   await t.expect(generateButton.hasAttribute("disabled")).notOk();
   await t.click(Selector("[data-testid='remove-uploaded-file-0']"));
   await t.expect(generateButton.hasAttribute("disabled")).ok();
