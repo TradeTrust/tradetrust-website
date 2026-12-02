@@ -82,14 +82,27 @@ function cssUrlAt(text: string, start: number): { end: number; value: string } |
   if (quote) cursor += 1;
   const valueStart = cursor;
   const limit = declarationBoundary(text, valueStart);
-  const valueEnd = quote ? text.indexOf(quote, valueStart) : text.indexOf(")", valueStart);
+  if (quote) {
+    while (cursor < limit) {
+      if (text[cursor] === "\\") {
+        cursor += skipCssEscape(text, cursor);
+        continue;
+      }
+      if (isCssNewline(text, cursor)) return { end: cursor, value: text.slice(valueStart, cursor + 1) };
+      if (text[cursor] === quote) {
+        const value = text.slice(valueStart, cursor).trim();
+        let close = cursor + 1;
+        while (close < limit && /\s/.test(text[close])) close += 1;
+        if (text[close] !== ")") return { end: close, value };
+        return { end: close + 1, value };
+      }
+      cursor += 1;
+    }
+    return { end: limit, value: text.slice(valueStart, limit).trim() };
+  }
+  const valueEnd = text.indexOf(")", valueStart);
   if (valueEnd < 0 || valueEnd > limit) return { end: limit, value: text.slice(valueStart, limit).trim() };
-  const value = text.slice(valueStart, valueEnd).trim();
-  if (!quote) return { end: valueEnd + 1, value };
-  let close = valueEnd + 1;
-  while (close < limit && /\s/.test(text[close])) close += 1;
-  if (text[close] !== ")") return { end: close, value };
-  return { end: close + 1, value };
+  return { end: valueEnd + 1, value: text.slice(valueStart, valueEnd).trim() };
 }
 
 /**
@@ -98,20 +111,25 @@ function cssUrlAt(text: string, start: number): { end: number; value: string } |
  */
 function cssStringAt(text: string, index: number): { value: string; end: number } {
   const quote = text[index];
-  const lineEnd = text.indexOf("\n", index + 1);
-  const limit = lineEnd < 0 ? text.length : lineEnd;
   let cursor = index + 1;
-  while (cursor < limit) {
-    if (text[cursor] === "\\") {
-      cursor += 2;
+  while (cursor < text.length) {
+    if (text[cursor] === "\\" && isCssNewline(text, cursor + 1)) {
+      cursor += skipCssEscape(text, cursor);
       continue;
     }
-    if (text[cursor] === quote) return { value: text.slice(index + 1, cursor), end: cursor + 1 };
+    if (text[cursor] === "\\") {
+      cursor += cursor + 1 < text.length ? 2 : 1;
+      continue;
+    }
+    if (isCssNewline(text, cursor) || text[cursor] === quote) break;
     cursor += 1;
   }
+  if (cursor < text.length && text[cursor] === quote) return { value: text.slice(index + 1, cursor), end: cursor + 1 };
+  const limit = cursor;
   const boundary = text.slice(index + 1, limit).search(/[;{}]/);
   const end = boundary < 0 ? limit : index + 1 + boundary;
-  return { value: text.slice(index + 1, end), end };
+  const includeBreak = boundary < 0 && limit < text.length && isCssNewline(text, limit);
+  return { value: text.slice(index + 1, includeBreak ? limit + 1 : end), end };
 }
 
 /** Breaks a minified stylesheet into one declaration per line. */
@@ -210,7 +228,7 @@ function lineOf(text: string, index: number): number {
 
 function dataFields(text: string): Array<{ name: string; index: number }> {
   const found: Array<{ name: string; index: number }> = [];
-  const pattern = /data-field\s*=\s*"([^"]*)"/g;
+  const pattern = /data-field(?:-src)?\s*=\s*"([^"]*)"/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(text))) found.push({ name: match[1], index: match.index });
   return found;
@@ -311,6 +329,25 @@ function isCssNewline(text: string, index: number): boolean {
   return char === "\n" || char === "\r" || char === "\f";
 }
 
+/** One CSS escape at a backslash. A following newline is a line continuation and is kept in the raw string. */
+function skipCssEscape(text: string, index: number): number {
+  if (!isCssNewline(text, index + 1)) return index + 1 < text.length ? 2 : 1;
+  return text[index + 1] === "\r" && text[index + 2] === "\n" ? 3 : 2;
+}
+
+function hasUnescapedCssNewline(value: string): boolean {
+  let index = 0;
+  while (index < value.length) {
+    if (value[index] === "\\") {
+      index += skipCssEscape(value, index);
+      continue;
+    }
+    if (isCssNewline(value, index)) return true;
+    index += 1;
+  }
+  return false;
+}
+
 function isCssNameStart(char: string | undefined): boolean {
   return Boolean(char && /[A-Za-z_\u0080-\uFFFF]/.test(char));
 }
@@ -365,6 +402,7 @@ function decodeCssEscapes(value: string): string {
 }
 
 function allowedCssImage(value: string): boolean {
+  if (hasUnescapedCssNewline(value)) return false;
   return SAFE_CSS_IMAGE.test(decodeCssEscapes(value).replace(/\s+/g, ""));
 }
 
@@ -597,7 +635,7 @@ function singleSwap(before: string[], after: string[]): [string, string] | "inva
 }
 
 function replaceDataField(html: string, from: string, to: string): string {
-  return html.replace(new RegExp(`(data-field\\s*=\\s*")${from}(")`, "g"), `$1${to}$2`);
+  return html.replace(new RegExp(`(data-field(?:-src)?\\s*=\\s*")${from}(")`, "g"), `$1${to}$2`);
 }
 
 function readTerms(text: string): Record<string, ContextTerm> | null {
@@ -731,6 +769,9 @@ function originsAfterSubjectRename(
   const has = subjectFrom(renamed.cs).subject;
   if (!had || !has || !Object.hasOwn(had, from) || Object.hasOwn(had, to)) return carried;
   if (!Object.hasOwn(has, to) || Object.hasOwn(has, from)) return carried;
+  // Another slot still shows this key. Leave the cleared slot's origin so naming it later
+  // does not take the entry and context term the live slot still uses.
+  if (dataFields(previous.tpl).some((field) => field.name === from)) return carried;
   return carried.map((origin) => (origin === from ? to : origin));
 }
 

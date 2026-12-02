@@ -17,6 +17,18 @@ import {
 /** Wait until typing pauses before swapping the preview iframe, so each key does not blank the page. */
 const PREVIEW_PAUSE_MS = 250;
 
+/** Intake accepts PDF, PNG, and JPEG by extension. The browser MIME type is not the classification. */
+function classifiedUpload(file: File): { blob: Blob; image: boolean } {
+  const dot = file.name.lastIndexOf(".");
+  const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+  if (extension === ".pdf") return { blob: new Blob([file], { type: "application/pdf" }), image: false };
+  if (extension === ".png") return { blob: new Blob([file], { type: "image/png" }), image: true };
+  if (extension === ".jpg" || extension === ".jpeg") {
+    return { blob: new Blob([file], { type: "image/jpeg" }), image: true };
+  }
+  return { blob: file, image: false };
+}
+
 const TABS: Array<{ id: FileTab; label: string; name: string }> = [
   { id: "tpl", label: "1 · HTML template", name: "HTML template" },
   { id: "css", label: "2 · Stylesheet", name: "Stylesheet" },
@@ -55,7 +67,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
   const [view, setView] = useState<"template" | "upload">("template");
   const [tip, setTip] = useState(false);
   const [formatNote, setFormatNote] = useState<string | null>(null);
-  const [uploadUrl, setUploadUrl] = useState<string | null>(null);
+  const [uploadPreview, setUploadPreview] = useState<{ url: string; image: boolean } | null>(null);
   const [cursor, setCursor] = useState<{ tab: FileTab; line: number; nonce: number } | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const previewHostRef = useRef<HTMLDivElement>(null);
@@ -91,17 +103,14 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
 
   useEffect(() => {
     if (!upload) {
-      setUploadUrl(null);
+      setUploadPreview(null);
       return undefined;
     }
     // Chrome refuses to draw a PDF inside a sandboxed iframe and shows "This page has been blocked by Chrome".
-    // A forced PDF type keeps a mislabeled upload from running as same-origin HTML once the sandbox is gone.
-    const preview =
-      upload.type === "application/pdf" || /\.pdf$/i.test(upload.name)
-        ? new Blob([upload], { type: "application/pdf" })
-        : upload;
-    const url = URL.createObjectURL(preview);
-    setUploadUrl(url);
+    // The blob type and the img-vs-iframe choice both follow the extension intake already accepted.
+    const preview = classifiedUpload(upload);
+    const url = URL.createObjectURL(preview.blob);
+    setUploadPreview({ url, image: preview.image });
     return () => URL.revokeObjectURL(url);
   }, [upload]);
   const counts = issues.reduce<Record<string, number>>((total, issue) => {
@@ -128,8 +137,6 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
     setFormatNote(null);
     if (next !== current) edit(next);
   };
-
-  const uploadIsImage = Boolean(upload && (upload.type.startsWith("image/") || /\.(png|jpe?g)$/i.test(upload.name)));
 
   const openIssue = (issue: FileIssue) => {
     setFormatNote(null);
@@ -217,17 +224,17 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
           />
         )}
         {view === "upload" &&
-          (uploadUrl ? (
-            uploadIsImage ? (
+          (uploadPreview ? (
+            uploadPreview.image ? (
               <img
-                src={uploadUrl}
+                src={uploadPreview.url}
                 alt={upload?.name || "Uploaded document"}
                 className="max-h-[640px] w-full rounded-lg border border-[#E2E3E7] bg-white object-contain"
               />
             ) : (
               <iframe
                 title="Your uploaded file"
-                src={uploadUrl}
+                src={uploadPreview.url}
                 className="h-[640px] w-full rounded-lg border border-[#E2E3E7] bg-white"
               />
             )
@@ -388,8 +395,7 @@ export const ReviewStep: FunctionComponent<ReviewStepProps> = ({
             className="mt-3 rounded-lg border border-[#C21F12] bg-[#FDECEA] px-4 py-3 text-[#7A160E]"
           >
             <div className="text-sm font-bold">
-              {issues.length} {issues.length === 1 ? "error" : "errors"}. The preview and download are paused until they
-              are fixed.
+              {issues.length} {issues.length === 1 ? "error" : "errors"}. Download is paused until they are fixed.
             </div>
             <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
               {issues.map((issue, index) => (

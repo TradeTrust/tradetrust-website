@@ -82,7 +82,7 @@ describe("checkDraft markup validation", () => {
       ...draft("<p></p>"),
       css,
     }).filter((issue) => issue.tab === "css" && issue.message.includes("data:image"));
-    expect(issues.map((issue) => issue.line)).toEqual([8, 9, 11]);
+    expect(issues.map((issue) => issue.line)).toEqual([6, 8, 9, 11]);
   });
 
   it("rejects escaped resource names and image-set addresses, and keeps pasted images, colors and gradients", () => {
@@ -98,6 +98,8 @@ describe("checkDraft markup validation", () => {
       `.page { background: cross-fade(linear-gradient(#fff, #000), url("${image}")); }`,
       String.raw`.page { background-image: \75 rl("${image}"); }`,
       String.raw`.page { background-image: url("data:image/png;base64,\69 VBORw0KGgo="); }`,
+      '.page { background-image: url("data:image/png;base64,iVBOR\\\nw0KGgo="); }',
+      '.page { background-image: image-set("data:image/png;base64,iVBOR\\\nw0KGgo=" 1x); }',
     ];
     allowed.forEach((css) => expect(cssIssues(css)).toEqual([]));
 
@@ -113,6 +115,9 @@ describe("checkDraft markup validation", () => {
       String.raw`.page { background-image: image-set("\68 ttps://example.com/seal.png" 1x); }`,
       `.page { background: cross-fade("https://example.com/seal.png", #fff); }`,
       String.raw`@\69 mport "https://example.com/a.css";`,
+      '.page { background-image: url("data:image/png;base64,iVBOR\nw0KGgo="); }',
+      '.page { background-image: image-set("data:image/png;base64,iVBOR\nw0KGgo=" 1x); }',
+      '.page { background-image: url("https://example.com/sea\\\nl.png"); }',
     ];
     blocked.forEach((css) => {
       const issues = cssIssues(css);
@@ -219,11 +224,12 @@ describe("generated preview", () => {
     const revokeObjectURL = URL.revokeObjectURL;
     URL.createObjectURL = jest.fn(() => "blob:upload-preview");
     URL.revokeObjectURL = jest.fn();
+    let rendered: ReturnType<typeof render> | undefined;
     try {
       const upload = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "certificate.pdf", {
-        type: "application/pdf",
+        type: "image/png",
       });
-      render(
+      rendered = render(
         <ReviewStep files={files} upload={upload} onDownload={() => undefined} onReviewChange={() => undefined} />
       );
       fireEvent.click(screen.getByRole("tab", { name: "Your uploaded file" }));
@@ -231,9 +237,43 @@ describe("generated preview", () => {
       if (!(frame instanceof HTMLIFrameElement)) throw new Error("uploaded file preview is missing");
       expect(frame.hasAttribute("sandbox")).toBe(false);
       expect(frame.getAttribute("src")).toBe("blob:upload-preview");
+      expect(document.querySelector("img")).toBeNull();
       const preview = (URL.createObjectURL as jest.Mock).mock.calls[0][0] as Blob;
       expect(preview.type).toBe("application/pdf");
     } finally {
+      rendered?.unmount();
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  });
+
+  it("shows an uploaded png or jpeg in an image preview", () => {
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => "blob:upload-preview");
+    URL.revokeObjectURL = jest.fn();
+    let rendered: ReturnType<typeof render> | undefined;
+    try {
+      const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "scan.png", {
+        type: "application/octet-stream",
+      });
+      rendered = render(
+        <ReviewStep files={files} upload={png} onDownload={() => undefined} onReviewChange={() => undefined} />
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Your uploaded file" }));
+      expect(document.querySelector("img[alt='scan.png']")).toBeTruthy();
+      expect(document.querySelector("iframe[title='Your uploaded file']")).toBeNull();
+      expect(((URL.createObjectURL as jest.Mock).mock.calls[0][0] as Blob).type).toBe("image/png");
+
+      const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff])], "scan.jpg", { type: "application/pdf" });
+      rendered.rerender(
+        <ReviewStep files={files} upload={jpeg} onDownload={() => undefined} onReviewChange={() => undefined} />
+      );
+      expect(document.querySelector("img[alt='scan.jpg']")).toBeTruthy();
+      expect(document.querySelector("iframe[title='Your uploaded file']")).toBeNull();
+      expect(((URL.createObjectURL as jest.Mock).mock.calls[1][0] as Blob).type).toBe("image/jpeg");
+    } finally {
+      rendered?.unmount();
       URL.createObjectURL = createObjectURL;
       URL.revokeObjectURL = revokeObjectURL;
     }
@@ -251,6 +291,22 @@ describe("generated preview", () => {
     expect(srcdoc).toContain("Importer");
     expect(srcdoc).toContain("Treasury Wine Estates");
     expect(srcdoc).toContain("East Meets West Fine Wines");
+  });
+
+  it("keeps updating the preview when @context fails validation", async () => {
+    render(<ReviewStep files={files} upload={null} onDownload={() => undefined} onReviewChange={() => undefined} />);
+    fireEvent.click(screen.getByRole("tab", { name: "4 · @context" }));
+    const context = screen.getByRole("textbox", { name: "@context (editable)" }) as HTMLTextAreaElement;
+    fireEvent.change(context, { target: { value: "{" } });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Download is paused until they are fixed.");
+    expect(alert).not.toHaveTextContent("preview");
+    expect(screen.getByRole("button", { name: "Download files" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("tab", { name: "2 · Stylesheet" }));
+    const stylesheet = screen.getByRole("textbox", { name: "Stylesheet (editable)" }) as HTMLTextAreaElement;
+    fireEvent.change(stylesheet, { target: { value: `${stylesheet.value}\n.live { color: #123456; }` } });
+    await waitFor(() => expect(templateSrcdoc()).toContain(".live { color: #123456; }"));
   });
 
   it("updates the preview after typing pauses, without reloading it on each keystroke", async () => {
@@ -511,6 +567,34 @@ describe("field sync", () => {
     expect(next.ctx).not.toContain("exporterName");
   });
 
+  it("renames a data-field-src image binding from credentialSubject and leaves text bindings", () => {
+    const draft = {
+      ...base,
+      tpl: '<span data-field="exporterName"></span><img alt="Seal" data-field-src="importerName">',
+    };
+    const subject = JSON.parse(draft.cs) as {
+      credentialSubject: Record<string, { key: string; value: string }>;
+    };
+    subject.credentialSubject.buyerName = subject.credentialSubject.importerName;
+    delete subject.credentialSubject.importerName;
+    const next = syncRename(draft, { ...draft, cs: JSON.stringify(subject) }, "cs");
+    expect(next.tpl).toContain('data-field="exporterName"');
+    expect(next.tpl).toContain('data-field-src="buyerName"');
+    expect(next.tpl).not.toContain("importerName");
+    expect(next.ctx).toContain("buyerName");
+  });
+
+  it("rejects a data-field-src name that is missing from the credentialSubject", () => {
+    const issues = checkDraft({
+      tpl: '<span data-field="exporterName"></span><img alt="Seal" data-field-src="seal">',
+      css: ".page{color:#424448}",
+      cs: JSON.stringify({ credentialSubject: { exporterName: { key: "Name", value: "Ada" } } }),
+      ctx: JSON.stringify({ "@context": { exporterName: "https://example.test/exporterName" } }),
+    });
+    expect(issues.some((issue) => issue.tab === "tpl" && issue.message.includes('data-field="seal"'))).toBe(true);
+    expect(issues.some((issue) => issue.message.includes("exporterName"))).toBe(false);
+  });
+
   it("renames a field from credentialSubject into the HTML template and @context", () => {
     const subject = JSON.parse(base.cs);
     subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
@@ -747,6 +831,38 @@ describe("field sync", () => {
       "@type": "xsd:string",
     });
     expect(JSON.parse(renamed.ctx)["@context"].Document["@context"].importerName["@type"]).toBe("xsd:token");
+  });
+
+  it("keeps a shared field when a cleared duplicate is named after the subject key moves", () => {
+    const shared = {
+      ...base,
+      tpl: '<span data-field="exporterName"></span><span data-field="exporterName"></span>',
+    };
+    const cleared = syncRename(
+      shared,
+      { ...shared, tpl: shared.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const subject = JSON.parse(cleared.cs) as {
+      credentialSubject: Record<string, { key: string; value: string }>;
+    };
+    subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
+    delete subject.credentialSubject.exporterName;
+    const renamed = syncRename(cleared, { ...cleared, cs: JSON.stringify(subject) }, "cs");
+    const named = syncRename(
+      renamed,
+      { ...renamed, tpl: renamed.tpl.replace('data-field=""', 'data-field="consigneeName"') },
+      "tpl"
+    );
+    expect(named.tpl).toContain('data-field="shipperName"');
+    expect(named.tpl).toContain('data-field="consigneeName"');
+    expect(JSON.parse(named.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(named.cs).credentialSubject.consigneeName).toEqual({ key: "consigneeName", value: "" });
+    expect(JSON.parse(named.ctx)["@context"].Document["@context"].shipperName).toEqual({
+      "@id": "doc:shipperName",
+      "@type": "xsd:string",
+    });
+    expect(JSON.parse(named.ctx)["@context"].Document["@context"].consigneeName["@id"]).toBe("doc:consigneeName");
   });
 
   it("follows a credential-subject rename of a cleared field and ignores a value edit", () => {
