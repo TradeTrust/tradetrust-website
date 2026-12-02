@@ -108,10 +108,8 @@ function codecStream(format: "gzip" | "gunzip"): { readable: ReadableStream; wri
 /** jsdom has no CompressionStream and its Blob cannot be read back. Node's Blob and zlib cover both. */
 function installCompression(): void {
   global.Blob = NodeBlob as typeof Blob;
-  const streams = global as typeof globalThis & {
-    CompressionStream?: new (format: string) => { readable: ReadableStream; writable: WritableStream };
-    DecompressionStream?: new (format: string) => { readable: ReadableStream; writable: WritableStream };
-  };
+  // Node's stream/web types differ slightly from the DOM lib's, so the polyfills go on an untyped view of the global.
+  const streams = global as unknown as Record<string, unknown>;
   if (!streams.CompressionStream) {
     streams.CompressionStream = class CompressionStream {
       readable: ReadableStream;
