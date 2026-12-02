@@ -584,6 +584,30 @@ describe("field sync", () => {
     expect(next.ctx).toContain("buyerName");
   });
 
+  it("does not treat a longer attribute name as a data-field binding", () => {
+    const draft = {
+      ...base,
+      tpl: '<span my-data-field="exporterName"></span><span data-field="exporterName"></span><img data-field-srcset="seal" data-field-src="importerName">',
+    };
+    const subject = JSON.parse(draft.cs) as {
+      credentialSubject: Record<string, { key: string; value: string }>;
+    };
+    subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
+    delete subject.credentialSubject.exporterName;
+    const next = syncRename(draft, { ...draft, cs: JSON.stringify(subject) }, "cs");
+    expect(next.tpl).toContain('my-data-field="exporterName"');
+    expect(next.tpl).toContain('data-field-srcset="seal"');
+    expect(next.tpl).toContain('<span data-field="shipperName">');
+    expect(next.tpl).toContain('data-field-src="importerName"');
+    expect(next.tpl).not.toContain('<span data-field="exporterName">');
+    const issues = checkDraft({
+      ...draft,
+      tpl: '<span my-data-field="exporterName"></span><img data-field-srcset="seal">',
+    });
+    expect(issues.some((issue) => issue.tab === "tpl" && issue.message.includes("exporterName"))).toBe(false);
+    expect(issues.some((issue) => issue.tab === "tpl" && issue.message.includes("seal"))).toBe(false);
+  });
+
   it("rejects a data-field-src name that is missing from the credentialSubject", () => {
     const issues = checkDraft({
       tpl: '<span data-field="exporterName"></span><img alt="Seal" data-field-src="seal">',
@@ -863,6 +887,52 @@ describe("field sync", () => {
       "@type": "xsd:string",
     });
     expect(JSON.parse(named.ctx)["@context"].Document["@context"].consigneeName["@id"]).toBe("doc:consigneeName");
+
+    const retyped = syncRename(
+      renamed,
+      { ...renamed, tpl: renamed.tpl.replace('data-field=""', 'data-field="exporterName"') },
+      "tpl"
+    );
+    expect(retyped.tpl).toContain('data-field="shipperName"');
+    expect(JSON.parse(retyped.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(retyped.cs).credentialSubject.exporterName).toEqual({ key: "exporterName", value: "" });
+  });
+
+  it("keeps a different pending origin when a shared key is split", () => {
+    const shared = {
+      ...base,
+      tpl: '<span data-field="exporterName"></span><span data-field="exporterName"></span><span data-field="importerName"></span>',
+    };
+    const clearedExporter = syncRename(
+      shared,
+      { ...shared, tpl: shared.tpl.replace('data-field="exporterName"', 'data-field=""') },
+      "tpl"
+    );
+    const cleared = syncRename(
+      clearedExporter,
+      { ...clearedExporter, tpl: clearedExporter.tpl.replace('data-field="importerName"', 'data-field=""') },
+      "tpl"
+    );
+    const subject = JSON.parse(cleared.cs) as {
+      credentialSubject: Record<string, { key: string; value: string }>;
+    };
+    subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
+    delete subject.credentialSubject.exporterName;
+    const renamed = syncRename(cleared, { ...cleared, cs: JSON.stringify(subject) }, "cs");
+    const named = syncRename(
+      renamed,
+      { ...renamed, tpl: renamed.tpl.replace('data-field=""', 'data-field="consigneeName"') },
+      "tpl"
+    );
+    expect(JSON.parse(named.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
+    expect(JSON.parse(named.cs).credentialSubject.consigneeName).toEqual({ key: "consigneeName", value: "" });
+    const restored = syncRename(
+      named,
+      { ...named, tpl: named.tpl.replace('data-field=""', 'data-field="buyerName"') },
+      "tpl"
+    );
+    expect(JSON.parse(restored.cs).credentialSubject.buyerName).toEqual({ key: "Name", value: "XYZ" });
+    expect(JSON.parse(restored.cs).credentialSubject.shipperName).toEqual({ key: "Name", value: "ABC" });
   });
 
   it("follows a credential-subject rename of a cleared field and ignores a value edit", () => {

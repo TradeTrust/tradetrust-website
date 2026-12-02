@@ -228,9 +228,9 @@ function lineOf(text: string, index: number): number {
 
 function dataFields(text: string): Array<{ name: string; index: number }> {
   const found: Array<{ name: string; index: number }> = [];
-  const pattern = /data-field(?:-src)?\s*=\s*"([^"]*)"/g;
+  const pattern = /(^|[^A-Za-z0-9_:-])data-field(?:-src)?(?![A-Za-z0-9_:-])\s*=\s*"([^"]*)"/g;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text))) found.push({ name: match[1], index: match.index });
+  while ((match = pattern.exec(text))) found.push({ name: match[2], index: match.index + match[1].length });
   return found;
 }
 
@@ -635,7 +635,8 @@ function singleSwap(before: string[], after: string[]): [string, string] | "inva
 }
 
 function replaceDataField(html: string, from: string, to: string): string {
-  return html.replace(new RegExp(`(data-field(?:-src)?\\s*=\\s*")${from}(")`, "g"), `$1${to}$2`);
+  const pattern = new RegExp(`(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*")${from}(")`, "g");
+  return html.replace(pattern, `$1$2$3${to}$4`);
 }
 
 function readTerms(text: string): Record<string, ContextTerm> | null {
@@ -769,9 +770,11 @@ function originsAfterSubjectRename(
   const has = subjectFrom(renamed.cs).subject;
   if (!had || !has || !Object.hasOwn(had, from) || Object.hasOwn(had, to)) return carried;
   if (!Object.hasOwn(has, to) || Object.hasOwn(has, from)) return carried;
-  // Another slot still shows this key. Leave the cleared slot's origin so naming it later
-  // does not take the entry and context term the live slot still uses.
-  if (dataFields(previous.tpl).some((field) => field.name === from)) return carried;
+  // A live slot still has this key. Forget the cleared slot's copy so naming it starts a new
+  // entry, and keep any other pending origin.
+  if (dataFields(previous.tpl).some((field) => field.name === from)) {
+    return carried.map((origin) => (origin === from ? "" : origin));
+  }
   return carried.map((origin) => (origin === from ? to : origin));
 }
 
