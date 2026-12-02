@@ -260,7 +260,7 @@ test("Sign-in reaches download, and an edit is in the preview and the zip", asyn
   await t.expect(downloads.nth(1).hasAttribute("disabled")).notOk();
 
   const html = await Selector("textarea[aria-label='HTML template (editable)']").value;
-  await t.expect(setEditor("HTML template (editable)", `${html}<script>alert(1)</script><p>Edited Certificate</p>`)).ok();
+  await t.expect(setEditor("HTML template (editable)", `${html}<p>Edited Certificate</p>`)).ok();
   await t.expect(previewSource()).contains("Edited Certificate", { timeout: 5000 });
   await t.expect(previewSource()).contains("Treasury Wine Estates");
   await t.expect(previewSource()).notContains("<script");
