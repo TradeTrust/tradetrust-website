@@ -1078,15 +1078,27 @@ function zipStore(files: Array<{ name: string; data: Uint8Array }>): Blob {
   return new Blob(parts, { type: "application/zip" });
 }
 
-export function downloadZip(documentType: string, draft: DraftFiles): void {
+/** The four files a download contains. HTML image bindings are rewritten the same way as the preview. */
+export function templateArchive(documentType: string, draft: DraftFiles): Array<{ name: string; data: Uint8Array }> {
   const slug = /^[a-z0-9-]{1,40}$/.test(documentType) ? documentType : "document";
   const encoder = new TextEncoder();
-  const blob = zipStore([
+  return [
     { name: `${slug}.template.html`, data: encoder.encode(htmlForInlinePreview(draft.tpl)) },
     { name: `${slug}.template.css`, data: encoder.encode(draft.css) },
     { name: "credentialSubject.json", data: encoder.encode(clearedSubject(draft.cs)) },
     { name: "context.json", data: encoder.encode(draft.ctx) },
-  ]);
+  ];
+}
+
+/** The zip Download files saves. Stored, not deflated, so the four files can be read back. */
+export function templateZip(documentType: string, draft: DraftFiles): Blob {
+  return zipStore(templateArchive(documentType, draft));
+}
+
+export function downloadZip(documentType: string, draft: DraftFiles): void {
+  const files = templateArchive(documentType, draft);
+  const slug = files[0]?.name.replace(/\.template\.html$/, "") || "document";
+  const blob = zipStore(files);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
