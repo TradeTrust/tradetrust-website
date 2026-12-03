@@ -1,9 +1,7 @@
 name: Synpress
 
-# Public repositories block pull_request_target before this job can skip.
-# pull_request lets the condition below skip same-repository pull requests.
 on:
-  pull_request:
+  pull_request_target:
 
 permissions:
   contents: read # For checkout
@@ -26,6 +24,9 @@ jobs:
       DID_SERVER_URL: ${{ secrets.DID_SERVER_URL }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx
