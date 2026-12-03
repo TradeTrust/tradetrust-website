@@ -226,15 +226,97 @@ function lineOf(text: string, index: number): number {
   return text.slice(0, Math.max(0, index)).split("\n").length;
 }
 
+const BINDING_ATTRIBUTE = /^data-field(?:-src)?$/i;
+
 function dataFields(text: string): Array<{ name: string; index: number }> {
   const found: Array<{ name: string; index: number }> = [];
-  // Attribute names are case-insensitive and values may use either quote, as the DOM parser in htmlForInlinePreview accepts.
-  const pattern = /(^|[^A-Za-z0-9_:-])data-field(?:-src)?(?![A-Za-z0-9_:-])\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text))) {
-    found.push({ name: match[2] ?? match[3], index: match.index + match[1].length });
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf("<", cursor);
+    if (start < 0) break;
+    const skipped = skipNonTag(text, start);
+    if (skipped >= 0) {
+      cursor = skipped;
+      continue;
+    }
+    cursor = bindingsInTag(text, start, found);
   }
   return found;
+}
+
+/** Comments and anything that is not an opening tag. Text and values such as title="data-field='ghost'" are not tags. */
+function skipNonTag(text: string, start: number): number {
+  if (text.startsWith("<!--", start)) {
+    const end = text.indexOf("-->", start + 4);
+    return end < 0 ? text.length : end + 3;
+  }
+  return /[A-Za-z]/.test(text[start + 1] || "") ? -1 : start + 1;
+}
+
+function skipSpace(text: string, index: number): number {
+  let i = index;
+  while (i < text.length && /\s/.test(text[i])) i += 1;
+  return i;
+}
+
+function readAttrName(text: string, index: number): number {
+  let i = index;
+  while (
+    i < text.length &&
+    !/\s/.test(text[i]) &&
+    text[i] !== "=" &&
+    text[i] !== "/" &&
+    text[i] !== ">" &&
+    text[i] !== '"' &&
+    text[i] !== "'"
+  ) {
+    i += 1;
+  }
+  return i;
+}
+
+function readUnquoted(text: string, index: number): number {
+  let i = index;
+  while (i < text.length && !/\s/.test(text[i]) && text[i] !== ">") i += 1;
+  return i;
+}
+
+/** One attribute, or the end of the tag. `index` on a binding is the attribute name, for lineOf. */
+function readTagAttribute(
+  text: string,
+  index: number,
+  found: Array<{ name: string; index: number }>
+): { next: number; done: boolean } {
+  const i = skipSpace(text, index);
+  if (i >= text.length || text[i] === ">") return { next: Math.min(text.length, i + 1), done: true };
+  if (text[i] === "/") {
+    const close = text.indexOf(">", i);
+    return { next: close < 0 ? text.length : close + 1, done: true };
+  }
+  const nameEnd = readAttrName(text, i);
+  if (nameEnd === i) return { next: i + 1, done: false };
+  const attr = text.slice(i, nameEnd);
+  let cursor = skipSpace(text, nameEnd);
+  if (text[cursor] !== "=") return { next: cursor, done: false };
+  cursor = skipSpace(text, cursor + 1);
+  const quote = text[cursor];
+  if (quote !== '"' && quote !== "'") return { next: readUnquoted(text, cursor), done: false };
+  const end = text.indexOf(quote, cursor + 1);
+  if (end < 0) return { next: text.length, done: true };
+  if (BINDING_ATTRIBUTE.test(attr)) found.push({ name: text.slice(cursor + 1, end), index: i });
+  return { next: end + 1, done: false };
+}
+
+/** Quoted data-field and data-field-src attributes on the opening tag at `start`. */
+function bindingsInTag(text: string, start: number, found: Array<{ name: string; index: number }>): number {
+  let i = start + 1;
+  while (i < text.length && /[A-Za-z0-9:_-]/.test(text[i])) i += 1;
+  while (i < text.length) {
+    const step = readTagAttribute(text, i, found);
+    i = step.next;
+    if (step.done) return i;
+  }
+  return i;
 }
 
 /** javascript: and vbscript: are never links. data: is blocked except data:image/, which signatures use. */
@@ -639,13 +721,13 @@ function singleSwap(before: string[], after: string[]): [string, string] | "inva
 
 function replaceDataField(html: string, from: string, to: string): string {
   const name = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // `i` applies to the attribute name only. The captured value is compared exactly, so Name and name stay distinct.
   const pattern = new RegExp(
-    `(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*)(["'])${name}\\4`,
+    `(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*)(["'])(${name})\\4`,
     "gi"
   );
-  return html.replace(
-    pattern,
-    (_match, before, attr, equals, quote) => `${before}${attr}${equals}${quote}${to}${quote}`
+  return html.replace(pattern, (match, before, attr, equals, quote, value) =>
+    value === from ? `${before}${attr}${equals}${quote}${to}${quote}` : match
   );
 }
 

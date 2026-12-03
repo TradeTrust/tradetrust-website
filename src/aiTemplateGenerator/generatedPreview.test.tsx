@@ -172,6 +172,23 @@ describe("checkDraft markup validation", () => {
       expect(markupErrors(html).length).toBeGreaterThan(0);
     });
   });
+
+  it("reads quoted data-field attributes on tags and keeps their line", () => {
+    const tpl = [
+      "<div title=\"data-field='ghost'\" title=\" data-field='ghost'\">",
+      "  <span DATA-FIELD=\"exporterName\" data-field-src='seal'></span>",
+      "</div>",
+      'data-field="loose"',
+      '<!-- <span data-field="commented"></span> -->',
+    ].join("\n");
+    const bindings = checkDraft(draft(tpl)).filter(
+      (issue) => issue.tab === "tpl" && issue.message.includes("is not in the credentialSubject")
+    );
+    expect(bindings.map((issue) => [issue.line, issue.message])).toEqual([
+      [2, 'data-field="exporterName" is not in the credentialSubject.'],
+      [2, 'data-field="seal" is not in the credentialSubject.'],
+    ]);
+  });
 });
 
 describe("template file formatting", () => {
@@ -582,6 +599,36 @@ describe("field sync", () => {
     expect(next.tpl).toContain('data-field-src="buyerName"');
     expect(next.tpl).not.toContain("importerName");
     expect(next.ctx).toContain("buyerName");
+  });
+
+  it("renames case-insensitive attribute names only when the binding value matches exactly", () => {
+    const draft = {
+      ...base,
+      tpl: [
+        '<span DATA-FIELD="exporterName"></span>',
+        '<span data-field="exporterName"></span>',
+        "<span data-field='exporterName'></span>",
+        '<span data-field="ExporterName"></span>',
+        '<img DATA-FIELD-SRC="importerName">',
+        '<img data-field-src="ImporterName">',
+      ].join(""),
+    };
+    const renamedExporter = JSON.parse(draft.cs);
+    renamedExporter.credentialSubject.shipperName = renamedExporter.credentialSubject.exporterName;
+    delete renamedExporter.credentialSubject.exporterName;
+    const afterExporter = syncRename(draft, { ...draft, cs: JSON.stringify(renamedExporter) }, "cs");
+    const renamedImporter = JSON.parse(afterExporter.cs);
+    renamedImporter.credentialSubject.buyerName = renamedImporter.credentialSubject.importerName;
+    delete renamedImporter.credentialSubject.importerName;
+    const next = syncRename(afterExporter, { ...afterExporter, cs: JSON.stringify(renamedImporter) }, "cs");
+    expect(next.tpl).toContain('DATA-FIELD="shipperName"');
+    expect(next.tpl).toContain('<span data-field="shipperName"></span>');
+    expect(next.tpl).toContain("<span data-field='shipperName'></span>");
+    expect(next.tpl).toContain('data-field="ExporterName"');
+    expect(next.tpl).toContain('DATA-FIELD-SRC="buyerName"');
+    expect(next.tpl).toContain('data-field-src="ImporterName"');
+    expect(next.tpl).not.toContain("exporterName");
+    expect(next.tpl).not.toContain('data-field-src="importerName"');
   });
 
   it("does not treat a longer attribute name as a data-field binding", () => {
