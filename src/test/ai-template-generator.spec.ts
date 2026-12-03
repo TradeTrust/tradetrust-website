@@ -171,6 +171,15 @@ const pathname = ClientFunction(() => window.location.pathname);
 
 const capturedZip = ClientFunction(() => (window as Window & { __ttZip?: string }).__ttZip || "");
 
+const screenSize = ClientFunction(() => {
+  const frameWidth = Math.max(0, window.outerWidth - window.innerWidth);
+  const frameHeight = Math.max(0, window.outerHeight - window.innerHeight);
+  return {
+    width: window.screen.availWidth - frameWidth,
+    height: window.screen.availHeight - frameHeight,
+  };
+});
+
 const titleFits = ClientFunction(() => {
   const el = document.querySelector("[data-testid='page-title']");
   if (!el) return null;
@@ -304,8 +313,12 @@ test("A broken template blocks download, and the error and leave warning fit eve
   await t.expect(downloads.nth(0).hasAttribute("disabled")).ok();
   await t.expect(downloads.nth(1).hasAttribute("disabled")).ok();
 
-  for (const width of BREAKPOINTS) {
-    await t.resizeWindow(width, 900);
+  const available = await screenSize();
+  // macOS refuses a window larger than the screen. CI's display fits every breakpoint.
+  const height = Math.min(900, available.height);
+  const widths = BREAKPOINTS.filter((width) => width <= available.width && height <= available.height);
+  for (const width of widths) {
+    await t.resizeWindow(width, height);
     const title = await titleFits();
     await t.expect(title).ok();
     await t.expect(title?.x).gte(0);
@@ -328,7 +341,10 @@ test("A broken template blocks download, and the error and leave warning fit eve
     await t.expect(dialog.exists).notOk();
   }
 
-  await t.resizeWindow(1280, 900);
+  const restoreWidth = Math.min(1280, available.width);
+  const restoreHeight = height;
+  await t.resizeWindow(restoreWidth, restoreHeight);
+  if (restoreWidth < 640) await t.click(Selector("button[aria-label='Menu']"));
   await t.click(Selector("a").withExactText("Verify Doc").filterVisible());
   await t.click(Selector("button").withExactText("Leave anyway"));
   await t.expect(pathname()).eql("/");
