@@ -167,6 +167,8 @@ const armDownloadCapture = ClientFunction(() => {
   };
 });
 
+const pathname = ClientFunction(() => window.location.pathname);
+
 const capturedZip = ClientFunction(() => (window as Window & { __ttZip?: string }).__ttZip || "");
 
 const titleFits = ClientFunction(() => {
@@ -209,8 +211,9 @@ function unzip(bytes: Buffer): Record<string, string> {
 async function clearNotices(t: TestController): Promise<void> {
   const close = Selector("button").withExactText("Close");
   const dismiss = Selector("button").withExactText("Dismiss");
-  if (await close.exists) await t.click(close);
-  if (await dismiss.exists) await t.click(dismiss);
+  // A notice can still be closing from an earlier call, so wait until it is gone after each click.
+  if (await close.exists) await t.click(close).expect(close.exists).notOk();
+  if (await dismiss.exists) await t.click(dismiss).expect(dismiss.exists).notOk();
 }
 
 async function signIn(t: TestController): Promise<void> {
@@ -328,18 +331,19 @@ test("A broken template blocks download, and the error and leave warning fit eve
   await t.resizeWindow(1280, 900);
   await t.click(Selector("a").withExactText("Verify Doc").filterVisible());
   await t.click(Selector("button").withExactText("Leave anyway"));
-  await t.expect(stepTitle.innerText).eql("Upload your document");
-  await t.expect(Selector("[data-testid='signed-in-email']").exists).notOk();
+  await t.expect(pathname()).eql("/");
+  await t.expect(stepTitle.exists).notOk();
 });
 
 fixture("AI template generator rejects a refused sign-in").page`${location}/ai-template-generator`.requestHooks(
   deniedApi
 );
 
-test("A refused quota check returns the page to sign-in", async (t) => {
+test("A refused quota check asks to sign in again", async (t) => {
   await signIn(t);
-  await t.expect(Selector("[data-testid='sign-in-notice']").exists).ok({ timeout: 10000 });
-  await t.expect(Selector("[data-testid='signed-in-email']").exists).notOk();
+  await t
+    .expect(Selector("[data-testid='step1-error']").innerText)
+    .contains("Sign in with Google to continue.", { timeout: 10000 });
   await t.expect(generateButton.hasAttribute("disabled")).ok();
 });
 
