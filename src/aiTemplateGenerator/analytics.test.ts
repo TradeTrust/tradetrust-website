@@ -18,7 +18,7 @@ describe("template analytics", () => {
     delete window.dataLayer;
   });
 
-  test("each event fires once and the payload keeps only the event, feature, step, and code", () => {
+  it("each event fires once and the payload keeps only the event, feature, step, and code", () => {
     for (const name of EVENTS) {
       window.dataLayer = [];
       trackTemplateEvent(name, {
