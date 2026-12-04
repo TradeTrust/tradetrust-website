@@ -284,11 +284,7 @@ function readUnquoted(text: string, index: number): number {
 }
 
 /** One attribute, or the end of the tag. `index` on a binding is the attribute name, for lineOf. */
-function readTagAttribute(
-  text: string,
-  index: number,
-  found: Binding[]
-): { next: number; done: boolean } {
+function readTagAttribute(text: string, index: number, found: Binding[]): { next: number; done: boolean } {
   const i = skipSpace(text, index);
   if (i >= text.length || text[i] === ">") return { next: Math.min(text.length, i + 1), done: true };
   if (text[i] === "/") {
