@@ -11,7 +11,6 @@ module.exports = {
   ],
   "concurrency": 4,
   "ssl": "pfx=src/test/ca/testingdomain.pfx;rejectUnauthorized=true",
-  "cache": true,
   "selectorTimeout": 45000,
   "assertionTimeout": 25000,
   "pageLoadTimeout": 60000,
@@ -21,6 +20,8 @@ module.exports = {
   "testExecutionTimeout": 240000,
   "runExecutionTimeout": 1200000,
   "disableNativeAutomation": true,
+  // Caching an empty response throws from lru-cache when native automation is off (TestCafe 8478).
+  "cache": false,
   "color": true,
   "speed": 1,
   "reporter": [
