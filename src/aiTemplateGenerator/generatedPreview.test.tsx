@@ -655,6 +655,36 @@ describe("field sync", () => {
     expect(issues.some((issue) => issue.tab === "tpl" && issue.message.includes("seal"))).toBe(false);
   });
 
+  it("renames only quoted binding attributes on tags", () => {
+    const tpl = [
+      '<span data-field = "exporterName"></span>',
+      "<span data-field='exporterName'></span>",
+      "<div title=\"data-field='exporterName'\">",
+      'data-field="exporterName"',
+      '<!-- <span data-field="exporterName"></span> -->',
+      '<span data-field="ExporterName"></span>',
+      "</div>",
+    ].join("");
+    const draft = { ...base, tpl };
+    const subject = JSON.parse(draft.cs) as {
+      credentialSubject: Record<string, { key: string; value: string }>;
+    };
+    subject.credentialSubject.shipperName = subject.credentialSubject.exporterName;
+    delete subject.credentialSubject.exporterName;
+    const next = syncRename(draft, { ...draft, cs: JSON.stringify(subject) }, "cs");
+    expect(next.tpl).toBe(
+      [
+        '<span data-field = "shipperName"></span>',
+        "<span data-field='shipperName'></span>",
+        "<div title=\"data-field='exporterName'\">",
+        'data-field="exporterName"',
+        '<!-- <span data-field="exporterName"></span> -->',
+        '<span data-field="ExporterName"></span>',
+        "</div>",
+      ].join("")
+    );
+  });
+
   it("rejects a data-field-src name that is missing from the credentialSubject", () => {
     const issues = checkDraft({
       tpl: '<span data-field="exporterName"></span><img alt="Seal" data-field-src="seal">',

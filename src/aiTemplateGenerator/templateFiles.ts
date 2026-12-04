@@ -228,8 +228,10 @@ function lineOf(text: string, index: number): number {
 
 const BINDING_ATTRIBUTE = /^data-field(?:-src)?$/i;
 
-function dataFields(text: string): Array<{ name: string; index: number }> {
-  const found: Array<{ name: string; index: number }> = [];
+type Binding = { name: string; index: number; valueStart: number; valueEnd: number };
+
+function dataFields(text: string): Binding[] {
+  const found: Binding[] = [];
   let cursor = 0;
   while (cursor < text.length) {
     const start = text.indexOf("<", cursor);
@@ -285,7 +287,7 @@ function readUnquoted(text: string, index: number): number {
 function readTagAttribute(
   text: string,
   index: number,
-  found: Array<{ name: string; index: number }>
+  found: Binding[]
 ): { next: number; done: boolean } {
   const i = skipSpace(text, index);
   if (i >= text.length || text[i] === ">") return { next: Math.min(text.length, i + 1), done: true };
@@ -303,12 +305,14 @@ function readTagAttribute(
   if (quote !== '"' && quote !== "'") return { next: readUnquoted(text, cursor), done: false };
   const end = text.indexOf(quote, cursor + 1);
   if (end < 0) return { next: text.length, done: true };
-  if (BINDING_ATTRIBUTE.test(attr)) found.push({ name: text.slice(cursor + 1, end), index: i });
+  if (BINDING_ATTRIBUTE.test(attr)) {
+    found.push({ name: text.slice(cursor + 1, end), index: i, valueStart: cursor + 1, valueEnd: end });
+  }
   return { next: end + 1, done: false };
 }
 
 /** Quoted data-field and data-field-src attributes on the opening tag at `start`. */
-function bindingsInTag(text: string, start: number, found: Array<{ name: string; index: number }>): number {
+function bindingsInTag(text: string, start: number, found: Binding[]): number {
   let i = start + 1;
   while (i < text.length && /[A-Za-z0-9:_-]/.test(text[i])) i += 1;
   while (i < text.length) {
@@ -719,16 +723,15 @@ function singleSwap(before: string[], after: string[]): [string, string] | "inva
   return [removed[0], added[0]];
 }
 
+/** Quoted data-field and data-field-src on opening tags. The value is compared exactly, so Name and name stay distinct. */
 function replaceDataField(html: string, from: string, to: string): string {
-  const name = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // `i` applies to the attribute name only. The captured value is compared exactly, so Name and name stay distinct.
-  const pattern = new RegExp(
-    `(^|[^A-Za-z0-9_:-])(data-field(?:-src)?)(?![A-Za-z0-9_:-])(\\s*=\\s*)(["'])(${name})\\4`,
-    "gi"
-  );
-  return html.replace(pattern, (match, before, attr, equals, quote, value) =>
-    value === from ? `${before}${attr}${equals}${quote}${to}${quote}` : match
-  );
+  const matches = dataFields(html).filter((field) => field.name === from);
+  let next = html;
+  for (let i = matches.length - 1; i >= 0; i -= 1) {
+    const field = matches[i];
+    next = `${next.slice(0, field.valueStart)}${to}${next.slice(field.valueEnd)}`;
+  }
+  return next;
 }
 
 function readTerms(text: string): Record<string, ContextTerm> | null {
