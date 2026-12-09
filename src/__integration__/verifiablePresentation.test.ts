@@ -28,6 +28,30 @@ import {
 import { getPresentationError } from "../utils/presentationErrors";
 import { getAttachments, getOpenAttestationData } from "../utils/shared";
 
+// Pin `Date` to 2026-12-01 (timers and network stay real). The not-yet-valid fixtures are signed
+// with validFrom 2027-01-01 (credential) and 2030-01-01 (presentation) and cannot be edited, so
+// against the real clock those cases would start failing on 2027-01-01.
+const PINNED_NOW = new Date("2026-12-01T00:00:00Z").getTime();
+const RealDate = Date;
+class PinnedDate extends RealDate {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  constructor(...args: any[]) {
+    super(...((args.length ? args : [PINNED_NOW]) as [number]));
+  }
+  static now(): number {
+    return PINNED_NOW;
+  }
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return value instanceof RealDate;
+  }
+}
+beforeAll(() => {
+  global.Date = PinnedDate as DateConstructor;
+});
+afterAll(() => {
+  global.Date = RealDate;
+});
+
 const DIR = path.join(__dirname, "../test/fixture/w3c/presentations");
 const load = (name: string) => JSON.parse(fs.readFileSync(path.join(DIR, name), "utf8"));
 
