@@ -338,6 +338,10 @@ describe("AI Template Generator page", () => {
       await reachReviewStep();
       fireEvent.click(screen.getByRole("button", { name: "Download files", exact: true }));
       await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[3]));
+      expect(screen.getByRole("link", { name: /Read the guide/i })).toHaveAttribute(
+        "href",
+        "https://docs.tradetrust.io/docs/how-tos/ai-template-files"
+      );
       fireEvent.click(screen.getByRole("checkbox", { name: /not saved/i }));
       fireEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
       expect(screen.getByText(/Downloaded\. This session has ended/)).toBeInTheDocument();

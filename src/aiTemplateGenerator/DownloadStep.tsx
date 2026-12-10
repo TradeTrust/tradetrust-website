@@ -110,6 +110,8 @@ export const DownloadStep: FunctionComponent<DownloadStepProps> = ({ documentTyp
           </p>
           <a
             href="https://docs.tradetrust.io/docs/how-tos/ai-template-files"
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex min-h-11 items-center self-start rounded-xl border border-[#2D5FAA] bg-white px-3.5 text-sm font-bold text-[#2D5FAA] no-underline"
           >
             Read the guide ↗
