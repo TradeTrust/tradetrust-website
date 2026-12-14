@@ -1,5 +1,5 @@
 import React, { FunctionComponent, useEffect, useState } from "react";
-import { GENERATE_ERROR_MESSAGES, GENERATE_ERROR_TITLES, READING_MESSAGE } from "./copy";
+import { GENERATE_ERROR_MESSAGES, GENERATE_ERROR_TITLES, READING_DETAIL, READING_MESSAGE } from "./copy";
 
 interface ReadingStepProps {
   phase: "loading" | "ready" | "error";
@@ -71,9 +71,7 @@ export const ReadingStep: FunctionComponent<ReadingStepProps> = ({
           <p data-testid="reading-message" className="m-0 text-xl font-bold text-[#454B50]">
             {READING_MESSAGE}
           </p>
-          <p className="m-0 max-w-[420px] text-sm leading-6 text-[#5F6970]">
-            This usually takes 20–40 seconds. Please don&apos;t close this tab — nothing is saved to come back to.
-          </p>
+          <p className="m-0 max-w-[420px] text-sm leading-6 text-[#5F6970]">{READING_DETAIL}</p>
         </div>
       )}
       {phase === "ready" && (
@@ -99,10 +97,11 @@ export const ReadingStep: FunctionComponent<ReadingStepProps> = ({
           >
             Your template is ready
           </p>
-          <p className="m-0 text-sm text-[#5F6970]">
+          <p className="m-0 max-w-[420px] text-sm leading-6 text-[#5F6970]">
+            Review and customise your generated template before downloading.{" "}
             {seconds > 0
-              ? `Taking you to Check & rename the fields in ${seconds} ${seconds === 1 ? "second." : "seconds."}`
-              : "Taking you to Check & rename the fields…"}
+              ? `Taking you to the next step in ${seconds} ${seconds === 1 ? "second" : "seconds"}...`
+              : "Taking you to the next step..."}
           </p>
           <div
             aria-hidden="true"

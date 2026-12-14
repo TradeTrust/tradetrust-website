@@ -21,7 +21,7 @@ export const STEP1_ERROR_TITLES: Record<Step1ErrorCode, string> = {
   INVALID_FILE_TYPE: "This file type isn't supported",
   FILE_TOO_LARGE: "This file is too large",
   UNREADABLE_FILE: "We couldn't read this file",
-  RATE_LIMITED: "You've used today's attempts",
+  RATE_LIMITED: "Daily usage limit reached",
   DAILY_LIMIT_REACHED: "The service has reached today's limit",
   CREDIT_EXHAUSTED: "You have used up all available credits",
   AUTH_REQUIRED: "Please sign in with Google",
@@ -31,7 +31,8 @@ export const STEP1_ERROR_MESSAGES: Record<Step1ErrorCode, string> = {
   INVALID_FILE_TYPE: "Please upload a PDF, PNG or JPG.",
   FILE_TOO_LARGE: "The file could not be reduced to 4 MB.",
   UNREADABLE_FILE: "Try a clearer scan or a different export.",
-  RATE_LIMITED: "You can try again after 12:00 AM (SGT).",
+  RATE_LIMITED:
+    "You have used all 3 AI generation attempts for today. You can generate another template after 12.00 AM (SGT).",
   DAILY_LIMIT_REACHED: "Please come back tomorrow.",
   CREDIT_EXHAUSTED: "Please check back later.",
   AUTH_REQUIRED: "Sign in with Google to continue.",
@@ -39,26 +40,32 @@ export const STEP1_ERROR_MESSAGES: Record<Step1ErrorCode, string> = {
 
 export const QUOTA_UNAVAILABLE_MESSAGE = "We couldn't check how many attempts are left. Try again in a moment.";
 
-export const READING_MESSAGE = "Please wait while we generate your template.";
+export const READING_MESSAGE = "Generating your template...";
+
+export const READING_DETAIL =
+  "This usually takes 20–40 seconds. Please keep this page open while we prepare your template.";
+
+/** Ends both the timeout and the failed-generation messages. */
+const ATTEMPT_USED = "Please try again. One AI generation attempt has been used.";
 
 /** Reading-step copy. Codes that also appear on upload reuse the upload wording. */
 export const GENERATE_ERROR_TITLES: Record<string, string> = {
   ...STEP1_ERROR_TITLES,
-  AI_TIMEOUT: "This took too long",
+  AI_TIMEOUT: "We were unable to generate your template within the expected time.",
   PDF_TOO_MANY_PAGES: "This PDF has too many pages",
-  AI_INVALID_OUTPUT: "We couldn't produce a usable template from this document",
+  AI_INVALID_OUTPUT: "We couldn't generate a template from your uploaded document.",
   SERVICE_DOWN: "The service is unavailable right now",
-  NOT_A_DOCUMENT: "This doesn't look like a document we can make a template from",
+  NOT_A_DOCUMENT: "Unable to generate a template from this document.",
   UNKNOWN: "The service is unavailable right now",
 };
 
 export const GENERATE_ERROR_MESSAGES: Record<string, string> = {
   ...STEP1_ERROR_MESSAGES,
-  AI_TIMEOUT: "You can try again; this used one of today's attempts.",
+  AI_TIMEOUT: ATTEMPT_USED,
   PDF_TOO_MANY_PAGES: `Upload a PDF of ${MAX_PDF_PAGES} pages or fewer.`,
-  AI_INVALID_OUTPUT: "You can try again; this used one of today's attempts.",
+  AI_INVALID_OUTPUT: ATTEMPT_USED,
   SERVICE_DOWN: "Please try again later.",
-  NOT_A_DOCUMENT: "Please upload a document, certificate, or a similar page.",
+  NOT_A_DOCUMENT: "Please upload a PDF or image of a document (i.e Certificate of origin, Invoice, etc).",
   CONSENT_REQUIRED: "Please tick both boxes before generating your template.",
   UNKNOWN: "The service is unavailable right now. Please try again later.",
 };

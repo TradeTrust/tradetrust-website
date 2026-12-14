@@ -292,7 +292,7 @@ test("Sign-in reaches download, and an edit is in the preview and the zip", asyn
   await armDownloadCapture();
   await t.click(downloads.nth(1));
   await t.expect(stepTitle.innerText).eql("Download and end session");
-  await t.click(Selector("label").withText("not saved").find("input"));
+  await t.click(Selector("label").withText("not be retained").find("input"));
   await t.click(Selector("button").withExactText("Download"));
   await t.expect(capturedZip()).match(/^data:application\/zip;base64,/, { timeout: 15000 });
   const archive = unzip(Buffer.from((await capturedZip()).split(",")[1], "base64"));

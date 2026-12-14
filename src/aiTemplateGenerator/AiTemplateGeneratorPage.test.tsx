@@ -134,9 +134,7 @@ describe("AI Template Generator page", () => {
 
   it("renders the route content, the nav item and the utilities footer link", () => {
     renderPage();
-    expect(screen.getByTestId("page-title")).toHaveTextContent(
-      "Get a starting template from a document you already use"
-    );
+    expect(screen.getByTestId("page-title")).toHaveTextContent("Turn your existing document into a digital template");
     expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[0]);
     const links = screen.getAllByRole("link", { name: "AI Template Generator" });
     expect(links.length).toBeGreaterThanOrEqual(2);
@@ -342,7 +340,7 @@ describe("AI Template Generator page", () => {
         "href",
         "https://docs.tradetrust.io/docs/how-tos/ai-template-files"
       );
-      fireEvent.click(screen.getByRole("checkbox", { name: /not saved/i }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /not be retained/i }));
       fireEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
       expect(screen.getByText(/Downloaded\. This session has ended/)).toBeInTheDocument();
 
@@ -367,7 +365,7 @@ describe("AI Template Generator page", () => {
       await reachReviewStep();
       fireEvent.click(screen.getByRole("button", { name: "Download files", exact: true }));
       await waitFor(() => expect(screen.getByTestId("step-title")).toHaveTextContent(STEP_TITLES[3]));
-      fireEvent.click(screen.getByRole("checkbox", { name: /not saved/i }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /not be retained/i }));
       fireEvent.click(screen.getByRole("button", { name: "Download", exact: true }));
       expect(screen.getByText(/Downloaded\. This session has ended/)).toBeInTheDocument();
 

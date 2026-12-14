@@ -195,9 +195,10 @@ export const UploadStep: FunctionComponent<UploadStepProps> = ({
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
             <circle cx="12" cy="7" r="4" />
           </svg>
-          <p className="mb-0 mt-3 text-lg font-bold text-[#454B50]">Sign in to start</p>
+          <p className="mb-0 mt-3 text-lg font-bold text-[#454B50]">Sign in to get started</p>
           <p className="mb-4 mt-1.5 max-w-[440px] text-sm leading-6 text-[#5F6970]">
-            We use sign-in only to count your daily attempts. There&apos;s no TradeTrust account or password.
+            Sign in with your Google account to get started. We use it only to keep track of your daily attempts. No
+            separate TradeTrust account or password is required.
           </p>
           <p
             ref={noticeRef}

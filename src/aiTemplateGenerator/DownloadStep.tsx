@@ -28,10 +28,16 @@ export const DownloadStep: FunctionComponent<DownloadStepProps> = ({ documentTyp
         style={{ flex: "2 1 560px" }}
         className="box-border min-w-0 rounded-lg bg-white p-4 shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1),0_2px_4px_-2px_rgba(0,0,0,0.1)] md:p-8"
       >
-        <h3 className="m-0 text-xl font-bold text-[#454B50]">Download your files</h3>
+        <h3 className="m-0 text-xl font-bold text-[#454B50]">Download your template</h3>
         <p className="mb-0 mt-2 text-sm leading-6 text-[#5F6970]">
-          You&apos;ll get one .zip with four files: the template, its stylesheet, the credentialSubject and the
-          @context. Then this session ends and everything is deleted.
+          Your template files are ready to download. All four files are included in a single ZIP file.
+        </p>
+        <p
+          data-testid="download-retention-warning"
+          className="mb-0 mt-3 rounded-lg border border-[#F3D58A] bg-[#FFF7E2] p-3 text-sm leading-6 text-[#454B50]"
+        >
+          Your generated template will not be available once your session ends. Please download and save a copy before
+          leaving this page.
         </p>
         <div className="mt-4 overflow-hidden rounded-lg border border-[#D1D5D9]">
           <div className="flex min-h-16 items-center gap-3 border-b border-[#E7EAEC] bg-[#F7F8FC] px-4 py-2.5">
@@ -70,10 +76,7 @@ export const DownloadStep: FunctionComponent<DownloadStepProps> = ({ documentTyp
             checked={ack}
             onChange={(event) => setAck(event.target.checked)}
           />
-          <span>
-            I understand my template is <strong className="font-bold text-[#454B50]">not saved</strong>. Once this
-            session ends, this download is the only copy.
-          </span>
+          <span>I understand that my template will not be retained after this session.</span>
         </label>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <button
@@ -123,7 +126,8 @@ export const DownloadStep: FunctionComponent<DownloadStepProps> = ({ documentTyp
         className="mt-8 flex w-full basis-full flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E7EAEC] bg-white px-4 py-4 md:px-6"
       >
         <p className="m-0 text-sm leading-6 text-[#454B50]">
-          Did the AI get your document right? Tell us what worked and what didn&apos;t.
+          <strong className="font-bold">How was your experience?</strong> Help us improve the AI Template Generator by
+          sharing your feedback.
         </p>
         <a
           href={SUPPORT_FORM_URL}

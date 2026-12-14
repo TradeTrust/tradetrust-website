@@ -24,12 +24,22 @@ function sameDraft(left: DraftFiles, right: DraftFiles): boolean {
   return left.tpl === right.tpl && left.css === right.css && left.cs === right.cs && left.ctx === right.ctx;
 }
 
+const DOWNLOAD_FILES = [
+  ["Template (.html)", "The layout of your document, showing where each label and field sits on the page."],
+  ["Style sheet (.css)", "How your document looks, such as fonts, colours, sizes and spacing."],
+  [
+    "Field list (credentialSubject.json)",
+    "The fields in your document, such as exporter name or invoice number. The values are filled in each time a document is issued.",
+  ],
+  ["Field definitions (context.json)", "What each field means, so other systems can read your document the same way."],
+];
+
 const Aside: FunctionComponent<{ waiting?: boolean }> = ({ waiting }) => {
   if (waiting) {
     return (
       <aside className="flex min-w-0 flex-col gap-4" style={{ flex: "1 1 300px" }}>
         <div className="rounded-lg border border-[#E7EAEC] bg-white p-6">
-          <h4 className="m-0 text-base font-bold text-[#454B50]">While you wait</h4>
+          <h4 className="m-0 text-base font-bold text-[#454B50]">Did you know?</h4>
           <p className="mb-0 mt-2 text-sm leading-6 text-[#5F6970]">
             A template describes <strong className="font-bold text-[#454B50]">layout</strong> — where things sit, what
             the labels say. The <strong className="font-bold text-[#454B50]">values</strong> come from each document you
@@ -44,50 +54,33 @@ const Aside: FunctionComponent<{ waiting?: boolean }> = ({ waiting }) => {
     <aside className="flex min-w-0 flex-col gap-4" style={{ flex: "1 1 300px" }}>
       <div className="rounded-lg border border-[#E7EAEC] bg-white p-6">
         <h4 className="m-0 text-base font-bold text-[#454B50]">What you will download</h4>
-        <div className="mt-2 text-sm">
-          {[
-            ["1 · HTML template", "HTML"],
-            ["2 · Stylesheet", "CSS"],
-            ["3 · CredentialSubject", "JSON, no values"],
-            ["4 · @context", "JSON"],
-          ].map(([label, value], index, rows) => (
+        <p className="mb-0 mt-2 text-sm leading-6 text-[#5F6970]">
+          You&apos;ll get one ZIP file with four files. Pass them to your developer or TradeTrust service provider to
+          set up your document on TradeTrust.
+        </p>
+        <dl className="mb-0 mt-2 text-sm">
+          {DOWNLOAD_FILES.map(([label, description], index, rows) => (
             <div
               key={label}
-              className={`flex justify-between gap-2 py-2 ${
-                index < rows.length - 1 ? "border-b border-dashed border-[#E7EAEC]" : ""
-              }`}
+              className={`py-2 ${index < rows.length - 1 ? "border-b border-dashed border-[#E7EAEC]" : ""}`}
             >
-              <span className="text-[#5F6970]">{label}</span>
-              <span className="text-right font-bold">{value}</span>
+              <dt className="font-bold text-[#454B50]">{label}</dt>
+              <dd className="m-0 mt-0.5 leading-6 text-[#5F6970]">{description}</dd>
             </div>
           ))}
-        </div>
-        <p className="mb-0 mt-3.5 rounded-lg bg-[#E3F5ED] p-3 text-sm leading-6 text-[#454B50]">
-          All four download together as one .zip. Nothing is kept on our side after that.
-        </p>
+        </dl>
       </div>
       <div className="rounded-lg border border-[#E7EAEC] bg-white p-6">
-        <h4 className="m-0 text-base font-bold text-[#454B50]">What this is not</h4>
-        <ul className="mb-0 mt-2.5 flex list-disc flex-col gap-1 pl-5 text-sm leading-6 text-[#5F6970]">
-          <li>
-            Not an account — you sign in with Google only so we can count your daily attempts. There&apos;s no
-            TradeTrust password or profile.
-          </li>
-          <li>Not a template library — we don&apos;t save or list templates.</li>
-          <li>
-            Not a full template editor — you can rename labels and field names here; everything else you edit in the
-            files you download.
-          </li>
-          <li>Not an issuer — it produces a template, not a document.</li>
-          <li>Not a general-purpose AI assistant.</li>
-        </ul>
+        <h4 className="m-0 text-base font-bold text-[#454B50]">More about this tool</h4>
+        <p className="mb-0 mt-2 text-sm leading-6 text-[#5F6970]">
+          This tool generates templates for further use. It does not issue trade documents, provide a template library
+          or replace a full document editor. Generated templates should be reviewed before use.
+        </p>
       </div>
       <div className="flex items-start gap-3.5 rounded-lg border border-[#E7EAEC] bg-white p-6">
         <div>
           <h4 className="m-0 text-base font-bold text-[#454B50]">No API key needed</h4>
-          <p className="mb-0 mt-1 text-sm leading-6 text-[#5F6970]">
-            TradeTrust provides and pays for the AI service, so you don&apos;t need your own key.
-          </p>
+          <p className="mb-0 mt-1 text-sm leading-6 text-[#5F6970]">This service is provided by TradeTrust.</p>
         </div>
       </div>
     </aside>
@@ -390,17 +383,18 @@ export const AiTemplateGeneratorPage: FunctionComponent = () => {
               className="m-0 max-w-[768px] font-ubuntu text-[30px] font-bold leading-[46px] text-[#424448] sm:text-[40px]"
               data-testid="page-title"
             >
-              Get a starting template from a document you already use
+              Turn your existing document into a digital template
             </h1>
             <p
               className="m-0 max-w-[688px] font-jakarta text-[16px] font-medium leading-[29px] text-[#424448] sm:text-[20px]"
               data-testid="page-subtitle"
             >
-              Upload a PDF or an image of a document you issue today. The AI reads it once and gives you back the
-              template code. You can rename the labels and field names here, then download the files.
+              Upload a PDF or an image of a document you currently use. The AI Template Generator creates a starting
+              template based on your document. You can then review and customise the labels and field names before
+              downloading the template files.
             </p>
             <div className="w-full rounded-full bg-[#E3F5ED] px-3 py-[5px] font-jakarta text-xs font-bold leading-normal text-[#00702B] sm:w-auto">
-              Reference utility · one document per session · your document is not kept
+              For reference purposes · One document per session · Uploaded documents are not retained
             </div>
           </div>
           <Stepper
