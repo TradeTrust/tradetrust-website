@@ -6,7 +6,25 @@
   from = "/contact"
   to = "https://www.form.gov.sg/635f32c5001b2d0011fff09b"
 
+# Only master's own deploy is production: develop and deploy previews use the testnet and the dev services.
+# These values override the Netlify UI. The branch context also applies when develop is a site's production branch.
+[context.production]
+  command = "npm run build:prod"
+
+[context.develop]
+  command = "npm run build:dev"
+  [context.develop.environment]
+    NODE_ENV = "development"
+    NET = "sepolia"
+    DOCUMENT_STORAGE_URL = "https://functions.dev.tradetrust.io/.netlify/functions/storage"
+
 [context.deploy-preview]
+  command = "npm run build:dev"
+  [context.deploy-preview.environment]
+    NODE_ENV = "development"
+    NET = "sepolia"
+    DOCUMENT_STORAGE_URL = "https://functions.dev.tradetrust.io/.netlify/functions/storage"
+
   [[redirects]]
     from = "/*"
     to = "/index.html"

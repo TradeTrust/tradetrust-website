@@ -1,8 +1,10 @@
+import { DOCS_URL, GALLERY_URL } from "../config";
+
 export const URLS = {
   INFO: "https://tradetrust.io",
-  GALLERY: "https://gallery.tradetrust.io",
+  GALLERY: GALLERY_URL,
   GITHUB: "https://github.com/TradeTrust/tradetrust-website",
-  DOCS: "https://docs.tradetrust.io",
+  DOCS: DOCS_URL,
   FAQ: "https://www.tradetrust.io/common-error-faqs/",
 };
 

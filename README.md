@@ -13,6 +13,26 @@ See also:
 - MetaMask browser extension is required for wallet functionality
 - Supported browsers: Chrome, Brave, Edge, Opera, and Firefox
 
+## Environments and release flow
+
+| Branch    | Environment | URL                       | Build                | Network |
+| --------- | ----------- | ------------------------- | -------------------- | ------- |
+| `master`  | Production  | https://ref.tradetrust.io | `npm run build:prod` | Mainnet |
+| `develop` | Development | https://dev.tradetrust.io | `npm run build:dev`  | Sepolia |
+
+1. Branch from `develop` and open a pull request into `develop`. Its deploy preview uses the development settings.
+2. Merging deploys the development environment.
+3. To release, open a pull request from `develop` into `master`. Merging deploys production.
+
+Each environment is its own Netlify site. `netlify.toml` picks the build for each branch. A development build uses only the dev services:
+
+| Service   | Production                             | Development                                          |
+| --------- | -------------------------------------- | ---------------------------------------------------- |
+| Actions   | `actions.tradetrust.io`                | `actions.dev.tradetrust.io`                          |
+| Gallery   | `gallery.tradetrust.io`                | `gallery.dev.tradetrust.io`                          |
+| Docs      | `docs.tradetrust.io`                   | `docs.dev.tradetrust.io`                             |
+| Functions | `DOCUMENT_STORAGE_URL`, set in Netlify | `functions.dev.tradetrust.io`, set in `netlify.toml` |
+
 ## Development
 
 We develop primarily on a OS X / Linux environment so please lodge an issue if you are using Windows and find that you cannot successfully set up a local instance of this software.

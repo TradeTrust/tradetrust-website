@@ -3,6 +3,7 @@ import { SetupItem } from "./SetupItem";
 import { useCreatorContext } from "../../../common/contexts/CreatorContext";
 import { useProviderContext } from "../../../common/contexts/provider";
 import { Button, ButtonSize } from "../../Button";
+import { URLS } from "../../../constants";
 
 export interface TokenRegistrySetupProps {}
 
@@ -45,7 +46,7 @@ const TokenRegistrySetupRef = (
           <div>
             Smart contract address for Token Registry.{" "}
             <a
-              href="https://docs.tradetrust.io/docs/introduction/key-components-of-tradetrust/w3c-vc/identify-the-issuer/issuer-method-did-web"
+              href={`${URLS.DOCS}/docs/introduction/key-components-of-tradetrust/w3c-vc/identify-the-issuer/issuer-method-did-web`}
               target="_blank"
               rel="noreferrer"
             >
