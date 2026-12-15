@@ -1,5 +1,8 @@
 const IS_DEVELOPMENT = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
 
+// `build:dev` and the local dev server use the dev services; production and test builds use the production ones.
+const SERVICE_DOMAIN = process.env.NODE_ENV === "development" ? "dev.tradetrust.io" : "tradetrust.io";
+
 const NETWORK = process.env.NET ? process.env.NET : IS_DEVELOPMENT ? "sepolia" : "mainnet";
 const IS_MAINNET = NETWORK === "mainnet";
 const NETWORK_NAME = IS_MAINNET ? "homestead" : NETWORK;
@@ -9,6 +12,9 @@ const GA_MEASUREMENT_ID_PRODUCTION = "G-7YL3CX08LM";
 const GA_MEASUREMENT_ID = IS_MAINNET ? GA_MEASUREMENT_ID_PRODUCTION : GA_MEASUREMENT_ID_DEVELOPMENT;
 
 module.exports = {
+  ACTIONS_URL: `https://actions.${SERVICE_DOMAIN}`,
+  DOCS_URL: `https://docs.${SERVICE_DOMAIN}`,
+  GALLERY_URL: `https://gallery.${SERVICE_DOMAIN}`,
   ETHERSCAN_BASE_URL: `https://${ETHERSCAN_SUBDOMAIN}etherscan.io/`,
   GA_MEASUREMENT_ID,
   GA_CONFIG_OPTION: {

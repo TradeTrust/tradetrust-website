@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - develop
   pull_request:
 
 permissions:
@@ -16,7 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
+    # A push has no pull_request payload, so it must be allowed explicitly or the job is skipped.
     if: |
+      github.event_name == 'push' ||
       (!contains(github.event.pull_request.title, '[skip test]') &&
       github.event.pull_request.head.repo.full_name == github.repository)
 

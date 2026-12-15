@@ -10,6 +10,7 @@ import {
   isWrappedV3Document,
   RawVerifiableCredential,
 } from "@trustvc/trustvc";
+import { ACTIONS_URL } from "../../config";
 
 interface QrCode {
   type: string;
@@ -21,10 +22,10 @@ interface QrCode {
   };
 }
 export const encodeQrCode = (payload: QrCode): string =>
-  `https://actions.tradetrust.io?q=${encodeURIComponent(JSON.stringify(payload))}`;
+  `${ACTIONS_URL}?q=${encodeURIComponent(JSON.stringify(payload))}`;
 
 export const decodeQrCode = (qrCode: string): QrCode => {
-  const ttRegex = /https:\/\/actions.tradetrust.io\/?\?q=(.*)/;
+  const ttRegex = new RegExp(`${ACTIONS_URL}/?\\?q=(.*)`);
 
   if (ttRegex.test(qrCode)) {
     const matchedArray = ttRegex.exec(qrCode) as RegExpExecArray;

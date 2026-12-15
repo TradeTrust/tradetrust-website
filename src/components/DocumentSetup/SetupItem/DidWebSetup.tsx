@@ -1,6 +1,7 @@
 import React, { useEffect, useImperativeHandle } from "react";
 import { useCreatorContext } from "../../../common/contexts/CreatorContext";
 import { SetupItem } from "../SetupItem";
+import { URLS } from "../../../constants";
 
 export interface DidWebSetupProps {}
 
@@ -46,7 +47,7 @@ const DidWebSetupRef = (
           <div>
             DNS & DID:web record.{" "}
             <a
-              href="https://docs.tradetrust.io/docs/introduction/key-components-of-tradetrust/w3c-vc/identify-the-issuer/issuer-method-did-web"
+              href={`${URLS.DOCS}/docs/introduction/key-components-of-tradetrust/w3c-vc/identify-the-issuer/issuer-method-did-web`}
               target="_blank"
               rel="noreferrer"
             >
