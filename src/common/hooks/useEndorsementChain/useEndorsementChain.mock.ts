@@ -1,9 +1,55 @@
+// @trustvc/trustvc >= 2.16.0-beta.12 pins one chain tip per scan (getBlockNumber) and passes it as
+// getLogs `toBlock`. Pin it to the block of the last recorded event so the recording stays hermetic.
+const RECORDED_CHAIN_TIP = 15069519;
+
+// Title escrow (EIP-1167 clone) deployed in the mint transaction: no code at 15012818, code from 15012819.
+const TITLE_ESCROW = "0x24c9c688cf919d133abb512a41163972da150f1b";
+const TITLE_ESCROW_CREATION_BLOCK = 15012819;
+const TITLE_ESCROW_CODE =
+  "0x363d3d373d3d3d363d730d9918ef30d2477c1e9f963c464d229bbf6992665af43d82803e903d91602b57fd5bf3";
+
+// eth_getCode probes made by trustvc's resolveContractCreationBlock binary search over [0, tip].
+const titleEscrowCreationBlockSearch = (() => {
+  const probes = [RECORDED_CHAIN_TIP, 0];
+  let low = 0;
+  let high = RECORDED_CHAIN_TIP;
+  while (low + 1 < high) {
+    const mid = Math.floor((low + high) / 2);
+    probes.push(mid);
+    if (mid >= TITLE_ESCROW_CREATION_BLOCK) high = mid;
+    else low = mid;
+  }
+  return probes.map((block) => ({
+    function: "send",
+    params: ["eth_getCode", [TITLE_ESCROW, `0x${block.toString(16)}`]],
+    result: block >= TITLE_ESCROW_CREATION_BLOCK ? TITLE_ESCROW_CODE : "0x",
+  }));
+})();
+
 export const mock = [
   {
     function: "getNetwork",
     params: [],
     result: { chainId: 80002, name: "unknown" },
   },
+  {
+    function: "getBlockNumber",
+    params: [],
+    result: RECORDED_CHAIN_TIP,
+  },
+  {
+    // TitleEscrow.supportsInterface(ObligationEscrow interface id) -> false
+    function: "call",
+    params: [
+      {
+        data: "0x01ffc9a7c239084c00000000000000000000000000000000000000000000000000000000",
+        to: "0x24c9C688cf919D133abB512A41163972dA150f1b",
+      },
+      null,
+    ],
+    result: "0x0000000000000000000000000000000000000000000000000000000000000000",
+  },
+  ...titleEscrowCreationBlockSearch,
   {
     function: "getLogs",
     params: [
@@ -938,8 +984,8 @@ export const mock = [
     params: [
       {
         address: "0x24c9C688cf919D133abB512A41163972dA150f1b",
-        fromBlock: 0,
-        toBlock: "latest",
+        fromBlock: TITLE_ESCROW_CREATION_BLOCK,
+        toBlock: RECORDED_CHAIN_TIP,
       },
     ],
     result: [

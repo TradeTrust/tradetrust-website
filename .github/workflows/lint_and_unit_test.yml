@@ -35,8 +35,12 @@ jobs:
       # its own step because it needs the node environment: under jsdom `node:crypto` is shimmed
       # by crypto-browserify, which has no `webcrypto`, so every signature check fails and the
       # suite would assert nothing. Some cases resolve a hosted did:web document and fetch a
-      # revocation status list, so this step reaches the network.
+      # revocation status list, so this step reaches the network. The credential_suspended fixture's
+      # status list is served from public/ on :3000, so start a static server for it first.
       - name: Test (integration)
-        run: npm run test:integration
+        run: |
+          npx -y http-server@14 public -p 3000 -s &
+          npx wait-on -t 60000 http-get://localhost:3000/statuslist/suspension.json
+          npm run test:integration
       - name: Build
         run: npm run build:prod # this MUST be run to ensure production site will be built without errors

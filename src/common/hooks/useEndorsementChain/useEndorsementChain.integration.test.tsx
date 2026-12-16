@@ -4,7 +4,7 @@ import { ethers, providers } from "ethers";
 import _ from "lodash";
 import React, { useEffect } from "react";
 import { Provider } from "react-redux";
-import { ChainId } from "../../../constants/chain-info";
+import { ChainId, ChainInfo } from "../../../constants/chain-info";
 import { TokenInformationContextProvider, useTokenInformationContext } from "../../contexts/TokenInformationContext";
 import { useProviderContext } from "../../contexts/provider";
 import { configureStore } from "../../../store";
@@ -15,7 +15,8 @@ import { TokenRegistryVersions } from "../../../constants";
 
 jest.mock("../../contexts/provider");
 
-const amoyProvider = new providers.JsonRpcProvider("https://rpc-amoy.polygon.technology", ChainId.Amoy);
+// Only reached for calls missing from the recorded mock.
+const amoyProvider = new providers.JsonRpcProvider(ChainInfo[ChainId.Amoy].rpcUrl, ChainId.Amoy);
 
 const mockUseProviderContext = useProviderContext as jest.Mock;
 
