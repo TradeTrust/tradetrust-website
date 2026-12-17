@@ -4,12 +4,20 @@
 # preview proxy and preview SPA fallback are written to _redirects during a
 # deploy-preview build (netlify/plugins/preview-redirects). Production and
 # branch hosts that are not listed here still reach the HTTP 400 rule below.
+# ref uses the production stack, dev the development stack.
+[[redirects]]
+  from = "/template-generator/*"
+  to = "https://52no4wo6rbeusbh4jopiabhnbe0ivnfm.lambda-url.ap-southeast-1.on.aws/template-generator/:splat"
+  status = 200
+  force = true
+  conditions = { Host = ["ref.tradetrust.io"] }
+
 [[redirects]]
   from = "/template-generator/*"
   to = "https://ai-backend.dev.tradetrust.io/template-generator/:splat"
   status = 200
   force = true
-  conditions = { Host = ["ref.tradetrust.io", "dev.tradetrust.io"] }
+  conditions = { Host = ["dev.tradetrust.io"] }
 
 [[redirects]]
   from = "/resources"
