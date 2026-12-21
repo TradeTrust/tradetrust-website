@@ -12,6 +12,12 @@ declare module "*.css" {
 
 declare module "*.md";
 
+// Webpack resolves this loader prefix at bundle time and returns the worker file URL.
+declare module "!!file-loader!pdfjs-dist/legacy/build/pdf.worker.min.js" {
+  const src: string;
+  export default src;
+}
+
 declare global {
   interface Window {
     ethereum: Ethereum;
